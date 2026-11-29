@@ -16,6 +16,10 @@ re-implements the plumbing:
     @on_start
     def reaper(): ...        # runs in a thread once the agent starts
     scoped_token("/files/pub", "/etc/dash/files-pub.token")   # a second bearer that only opens GET on that one path
+    @chat_context("study")
+    def ctx(id, q): ...      # -> {"prompt": str, "dirs": [str], "passages": str}; a chat sent with ctx="study:<id>" gets
+                             # prompt appended to its system prompt and each existing dir as --add-dir; /chat/ctx?ctx=..&q=..
+                             # returns prompt + passages (the passages ranked against q) for the local engine
 
 The agent answers these next to its own routes, with the same token and allowlist. Only what an installed
 add-on registers exists: removing the add-on removes its routes and actions on the next restart.
@@ -35,6 +39,7 @@ ACTIONS: dict[str, callable] = {}
 SERVICES: dict[str, tuple[int, str, str]] = {}
 STARTUP: list[callable] = []
 SCOPED: dict[str, str] = {}  # path -> file holding a bearer token that opens only GET on that path
+CHAT_CTX: dict[str, callable] = {}  # add-on id -> provider(id, q) for chats bound to a thing of that add-on
 QUIET: set[str] = set()  # polled GET paths (or prefixes) the access log skips
 
 
@@ -56,6 +61,13 @@ def post(path, regex=False):
             ROUTES_RE.append(("POST", re.compile(path), fn))
         else:
             ROUTES[("POST", path)] = fn
+        return fn
+    return deco
+
+
+def chat_context(addon):
+    def deco(fn):
+        CHAT_CTX[addon] = fn
         return fn
     return deco
 

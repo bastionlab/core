@@ -94,3 +94,27 @@ export function chatById(id: string): any | null {
   const r = db.prepare('SELECT data FROM chats WHERE id = ? AND gone = 0').get(id) as any
   return r?.data ? JSON.parse(r.data) : null
 }
+
+/** an add-on's context tag on a chat: "<addon>:<id>" */
+export const okChatCtx = (v: any): v is string => typeof v === 'string' && v.length <= 64 && /^[a-z0-9-]+:[A-Za-z0-9_.-]{1,48}$/.test(v)
+
+/** the newest live chat carrying this ctx, or null (add-ons keep one chat per thing, e.g. a course's teacher) */
+export function findChatByCtx(ctx: string): any | null {
+  if (!okChatCtx(ctx)) return null
+  const rows = db.prepare('SELECT data, upd FROM chats WHERE gone = 0 AND data LIKE ?').all(`%"ctx":${JSON.stringify(ctx)}%`) as any[]
+  let best: any = null
+  for (const r of rows) {
+    try {
+      const c = JSON.parse(r.data)
+      if (c?.ctx === ctx && (!best || (c.at ?? 0) > (best.at ?? 0))) best = { ...c, upd: r.upd }
+    } catch {}
+  }
+  return best
+}
+
+/** a ctx only counts for a caller who may see the add-on it names (its `roles.view`, default owner); otherwise it is dropped */
+export const chatCtxFor = (event: any, ctx: any): string | undefined => {
+  if (!okChatCtx(ctx)) return undefined
+  const a = allAddons().find(x => x.id === ctx.split(':')[0])
+  return a && atLeast(roleOf(event), addonRoles(a.roles).view) ? ctx : undefined
+}

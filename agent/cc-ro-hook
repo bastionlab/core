@@ -19,11 +19,11 @@ readlink realpath dirname basename pwd echo printf true false test [ date cal up
 last who w arch nproc printenv which whereis type du df free lsblk blkid lscpu lspci lsusb lsmod findmnt mount vmstat iostat
 mpstat ps pgrep pidof top lsof ss netstat dig nslookup host ping getent tree sleep seq expr bc numfmt locale tty
 sensors pveversion pct-status ls-files local-sum stty ldd file iconv jq gzip-test lsattr getfacl namei
-wait cd export unset set local declare read shift break continue return exit""".split())
+lvs vgs pvs shellcheck : wait cd export unset set local declare read shift break continue return exit""".split())
 SHELL_WORDS = {"do", "then", "else", "elif", "!", "{", "}", "(", ")", "time"}
 WRAPPERS = {"timeout", "nice", "ionice", "stdbuf", "command", "builtin", "exec", "nohup"}
 GIT_RO = {"log", "status", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "shortlog",
-          "cat-file", "grep", "rev-list", "merge-base", "name-rev", "for-each-ref", "show-ref", "whatchanged", "count-objects"}
+          "cat-file", "grep", "rev-list", "merge-base", "name-rev", "for-each-ref", "show-ref", "whatchanged", "count-objects", "check-ignore"}
 SYSTEMCTL_RO = {"status", "show", "cat", "list-units", "list-timers", "list-unit-files", "list-sockets", "list-dependencies",
                 "is-active", "is-enabled", "is-failed", "is-system-running", "get-default", "list-jobs", "list-machines"}
 SYSTEMCTL_LIST = {"--failed", "--all", "-a", "--no-pager", "--no-legend", "--plain", "--full", "-l", "-q", "--quiet"}
@@ -41,7 +41,7 @@ APT_CACHE_RO = {"policy", "show", "search", "depends", "rdepends", "madison", "s
 DPKG_RO = {"-l", "-s", "-L", "-S", "--list", "--status", "--listfiles", "--search", "--get-selections", "-V", "--verify", "--print-architecture"}
 TIMEDATECTL_RO = {"status", "show", "timesync-status", "show-timesync"}
 DOCKER_RO = {"ps", "logs", "inspect", "images", "image", "stats", "top", "port", "version", "info", "events", "history", "diff"}
-PY_BAD = re.compile(r"""\bopen\s*\([^)]*['"][rb+]*[wax]|\.write(_text|_bytes)?\s*\(|\b(os|shutil|subprocess|pathlib|socket|requests|urllib|http|ftplib|smtplib|ctypes|pty|signal|sqlite3)\b(?!\.path\b)|\b(exec|eval|compile|__import__|getattr|setattr|globals)\s*\(|\b(unlink|remove|rmdir|rename|replace|mkdir|makedirs|chmod|chown|system|popen|kill|truncate|touch|symlink_to|rmtree)\b""")
+PY_BAD = re.compile(r"""\bopen\s*\([^)]*['"][rb+]*[wax]|\.write(_text|_bytes)?\s*\(|\b(os|shutil|subprocess|pathlib|socket|requests|http(?!s?://)|ftplib|smtplib|ctypes|pty|signal)\b(?!\.path\b)|\b(exec|eval|compile|__import__|getattr|setattr|globals)\s*\(|\b(unlink|rmdir|rename|mkdir|makedirs|chmod|chown|system|popen|kill|truncate|touch|symlink_to|rmtree)\b""")
 SQL_BAD = re.compile(r"\b(insert|update|delete|drop|create|alter|replace|attach|detach|vacuum|reindex|begin|commit|pragma\s+\w+\s*=)\b|^\s*\.(import|output|once|save|backup|restore|shell|system|load|cd)\b", re.I | re.M)
 
 
@@ -95,15 +95,43 @@ def pull_subst(cmd):
 
 def segments(cmd):
     """split one shell line into simple commands on | ; && || & and newlines, keeping redirections as tokens"""
-    lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=";&|<>")
+    cmd = re.sub(r"\$\(\((?:[^()]|\([^()]*\))*\)\)", "ARITH", cmd)  # $(( 1 + 2 )) is arithmetic, not a subshell
+    cmd = cmd.replace("\\(", "LPAREN").replace("\\)", "RPAREN")  # find \( -name a -o -name b \) are words
+    lex = shlex.shlex(cmd.replace("\n", " ; "), posix=True, punctuation_chars=";&|<>()")
     lex.whitespace_split = True
     lex.commenters = ""
-    seg, segs = [], []
-    for tok in lex:
-        if tok in (";", "&&", "||", "|", "&", ";;", "|&"):
+    toks = []
+    for tok in lex:  # shlex glues punctuation runs (")|", "));"): split the parens off
+        if re.fullmatch(r"[;&|<>()]+", tok) and re.search(r"[()]", tok):
+            toks += [x for x in re.split(r"([()])", tok) if x]
+        else:
+            toks.append(tok)
+    # ( ... ) subshells split commands like ; does. A ")" with no "(" open inside a case ends a pattern (a|b*): that is
+    # not a command, so it is dropped (before 11-26 "case x in a) <anything>" passed whole as the case word)
+    seg, segs, depth, in_case = [], [], 0, 0
+    for tok in toks:
+        if tok == "(":
+            if seg:
+                raise ValueError("( inside a word list")  # a=(1 2) arrays, f() definitions
+            depth += 1
+        elif tok == ")":
+            if depth:
+                depth -= 1; segs.append(seg)
+            elif in_case and seg and seg[0] == "case" and len(seg) >= 4 and seg[2] == "in":
+                segs.append(seg[:2])  # "case x in a)" -> keep "case x", the first pattern goes
+            elif not in_case:
+                raise ValueError("stray )")
+            seg = []
+        elif tok in (";", "&&", "||", "|", "&", ";;", "|&"):
             segs.append(seg); seg = []
         else:
+            if not seg and tok == "case":
+                in_case += 1
+            elif not seg and tok == "esac":
+                in_case = max(0, in_case - 1)
             seg.append(tok)
+    if depth:
+        raise ValueError("unclosed (")
     segs.append(seg)
     return [s for s in segs if s]
 
@@ -130,8 +158,18 @@ def strip_redirs(seg):
     return argv
 
 
+# urllib only for GETs (no body, no method, no download to a file); sqlite3 only with read-only SQL and no commit
+PY_URL_BAD = re.compile(r"data\s*=|method\s*=|urlretrieve|urlopen\(\s*[^,()]+(\([^()]*\))?[^,()]*,(?!\s*timeout\s*=)")
+
+
 def py_ok(code):
-    return code is not None and not PY_BAD.search(code)
+    if code is None or PY_BAD.search(code):
+        return False
+    if "urllib" in code and PY_URL_BAD.search(code):
+        return False
+    if "sqlite3" in code and (SQL_BAD.search(code) or re.search(r"\.commit\s*\(|executescript|backup\s*\(|isolation_level", code)):
+        return False
+    return True
 
 
 def remote(a):
@@ -145,7 +183,22 @@ def env_ok(w):
     return bool(re.fullmatch(r"(LANG|LC_\w+|TZ|COLUMNS|LINES|SYSTEMD_COLORS|NO_COLOR|TERM)", name)) or w in ("SYSTEMD_PAGER=cat", "SYSTEMD_PAGER=", "PAGER=cat")
 
 
+# names a bare `X=value` (no command after it) must not set: they change how the shell or what runs later behaves
+VAR_BAD = re.compile(r"PATH|\w*PATH|LD_\w+|BASH\w*|ENV|IFS|PS[0-4]|PROMPT_COMMAND|SHELLOPTS|HISTFILE|HOME|GLOBIGNORE|"
+                     r"PYTHON\w*|PERL\w*|RUBY\w*|NODE_\w+|GIT_\w+|\w*PAGER|EDITOR|VISUAL|LESS\w*|\w*_proxy|\w*_PROXY|"
+                     r"CURL_\w+|SSL_\w+|SYSTEMD_\w+|TMPDIR|SHELL|TERMINFO\w*|LOCPATH|GCONV_PATH|MALLOC_\w+|GLIBC_\w+")
+
+
+def assign_ok(argv):
+    """a line of only VAR=value words just sets shell variables (T=$(cat token); curl -H "...$T"): fine unless the name is in VAR_BAD"""
+    return all(re.fullmatch(r"[A-Za-z_]\w*=.*", w) and (env_ok(w) or not VAR_BAD.fullmatch(w.split("=")[0])) for w in argv)
+
+
 def ok_argv(argv, stdin_code):
+    while argv and argv[0] in SHELL_WORDS:
+        argv = argv[1:]
+    if argv and assign_ok(argv):
+        return True
     while argv and (argv[0] in SHELL_WORDS or re.fullmatch(r"[A-Za-z_]\w*=.*", argv[0])):
         if "=" in argv[0] and argv[0] not in SHELL_WORDS and not env_ok(argv[0]):
             return False
@@ -168,6 +221,8 @@ def ok_argv(argv, stdin_code):
             a = a[2:] if a[0] in ("-n", "-I", "-P", "-d", "-L", "-s", "-E") else a[1:]
         return ok_argv(a, None)
     if p in ("bash", "sh", "zsh", "dash"):
+        if a[:1] == ["-n"] and len(a) == 2:
+            return True  # syntax check only
         if a[:1] == ["-c"] or a[:2] in (["-lc"], ["-ec"]) or (a and a[0] in ("-lc", "-ec", "-c")):
             return ok_cmd(a[1]) if len(a) > 1 else False
         return False
@@ -184,7 +239,7 @@ def ok_argv(argv, stdin_code):
         script = " ".join(x for x in a if not x.startswith("-"))
         return not any(x.startswith(("-i", "--in-place")) for x in a) and not re.search(r"(^|[;/}\s])[wWe]\s|/[wWe]\s*$", script)
     if p in ("awk", "gawk", "mawk"):
-        return not re.search(r"system|>|\|\s*getline|\|\s*\"|-i\s*inplace|print[f]?\s*[^;}]*\|", " ".join(a))
+        return not re.search(r"system|print[f]?\b[^;}]*>|\|\s*getline|\|\s*\"|-i\s*inplace|print[f]?\s*[^;}]*\|", " ".join(a))
     if p in ("sort", "uniq"):
         if p == "sort":
             return not any(x.startswith(("-o", "--output")) for x in a)
@@ -215,7 +270,7 @@ def ok_argv(argv, stdin_code):
                 return False
         sub, rest = (a[0], a[1:]) if a else ("", [])
         if sub in GIT_RO:
-            return not any(x.startswith(("--output", "-o")) and sub != "log" for x in rest) and "--output" not in " ".join(rest) \
+            return not any(x.startswith(("--output", "-o")) and sub not in ("log", "ls-files") for x in rest) and "--output" not in " ".join(rest) \
                 and not any(x in ("--ext-diff", "--textconv") for x in rest)
         if sub == "branch":
             return all(x in ("-a", "-r", "-v", "-vv", "--list", "--show-current", "--contains", "--merged", "--no-merged") or not x.startswith("-") and len(rest) == 0 for x in rest)
@@ -289,10 +344,12 @@ def ok_argv(argv, stdin_code):
         return not words or (len(words) == 1 and words[0] in TIMEDATECTL_RO)
     if p == "journalctl":
         return not any(x.startswith(("--vacuum", "--rotate", "--flush", "--sync", "--relinquish", "--setup-keys", "--update-catalog")) for x in a)
+    if p == "ollama":
+        return a[:1] in (["ps"], ["list"], ["ls"], ["show"], ["--version"], ["-v"])
     if p == "docker":
         if a[:1] == ["compose"]:
             return [x for x in a[1:] if not x.startswith("-")][:1] in (["ps"], ["logs"], ["config"], ["ls"], ["images"], ["top"])
-        return bool(a) and (a[0] in DOCKER_RO or a[:2] in (["image", "ls"], ["container", "ls"], ["network", "ls"], ["volume", "ls"], ["network", "inspect"], ["volume", "inspect"])) and (a[0] != "stats" or "--no-stream" in a)
+        return bool(a) and (a[0] in DOCKER_RO or a[:2] in (["image", "ls"], ["container", "ls"], ["network", "ls"], ["volume", "ls"], ["system", "df"], ["network", "inspect"], ["volume", "inspect"])) and (a[0] != "stats" or "--no-stream" in a)
     if p == "pct":
         if a[:1] in (["list"], ["config"], ["status"], ["df"], ["pending"], ["listsnapshot"], ["cpusets"]):
             return True
@@ -311,7 +368,8 @@ def ok_argv(argv, stdin_code):
         objs = [x for x in a if not x.startswith("-")]
         return len(objs) <= 1 or objs[1] in ("show", "list", "ls", "get")
     if p == "tailscale":
-        return a[:1] in (["status"], ["ip"], ["netcheck"], ["version"], ["ping"], ["whois"], ["dns"]) and a[:2] != ["dns", "set"]
+        return a[:1] in (["status"], ["ip"], ["netcheck"], ["version"], ["ping"], ["whois"], ["dns"]) and a[:2] != ["dns", "set"] \
+            or a[:2] in (["serve", "status"], ["funnel", "status"])
     if p == "nvidia-smi":
         return all(x.startswith(("--query", "--format", "-q", "-L", "--list", "-i", "--id", "-d", "--display")) or not x.startswith("-") and x.replace(",", "").isalnum() for x in a)
     if p == "sqlite3":

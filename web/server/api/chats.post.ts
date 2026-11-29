@@ -8,6 +8,7 @@ export default defineEventHandler(async (event) => {
   for (const c of Array.isArray(body?.put) ? body.put : []) {
     if (!okId(c?.id) || !Array.isArray(c.turns)) continue
     const { upd, ...rest } = c
+    if (rest.ctx !== undefined && !okChatCtx(rest.ctx)) delete rest.ctx
     const data = JSON.stringify(rest)
     if (data.length > 5_000_000) { rejected.push({ id: c.id, reason: 'size' }); continue }
     // a device with a wrong clock must not win every later edit: never trust an edit time past now + 1 min

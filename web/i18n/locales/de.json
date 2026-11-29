@@ -26,7 +26,8 @@
     "search": "Suche",
     "nothing": "Noch nichts.",
     "ctId": "CT {id}",
-    "ms": "{n} ms"
+    "ms": "{n} ms",
+    "shareDown": "Puzzles ist gerade nicht erreichbar, versuche es gleich noch einmal."
   },
   "nav": {
     "home": "Start",
@@ -341,6 +342,7 @@
     "searches": "Suchen"
   },
   "ask": {
+    "uploading": "Wird hochgeladen…",
     "proposalSent": "Früher gestartet, siehe Jobs-Leiste",
     "compacted": "Kontext verdichtet · {pre} → {post} Tokens",
     "compactedShort": "Kontext verdichtet",

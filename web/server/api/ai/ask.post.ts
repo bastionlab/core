@@ -57,7 +57,7 @@ function thinkSplitter() {
  * {r} reasoning, {c} answer text, {tool} tool activity, {done, tokens, tps} at the end, {error} on failure.
  */
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ q?: string, model?: string, think?: boolean, web?: boolean, history?: Msg[], scope?: Scope, incognito?: boolean }>(event)
+  const body = await readBody<{ q?: string, model?: string, think?: boolean, web?: boolean, history?: Msg[], scope?: Scope, incognito?: boolean, ctx?: string }>(event)
   const q = String(body?.q ?? '').trim().slice(0, 4000)
   if (!q) throw createError({ statusCode: 400, statusMessage: 'empty question' })
 
@@ -65,7 +65,14 @@ export default defineEventHandler(async (event) => {
   const models = await aiModels(event).catch(() => null)
   if (!models?.length) throw createError({ statusCode: 502, statusMessage: 'Ollama is unreachable or has no models' })
   // the agent being down must not take plain questions with it: the model is told the live data is missing
-  const context = await scopeContext(event, scope, models)
+  // a chat an add-on made for itself (ctx): its own prompt + the passages relevant to this question replace the snapshot
+  const chatCtx = chatCtxFor(event, body?.ctx)
+  const ctxText = chatCtx
+    ? await agent<{ prompt?: string, passages?: string }>(event, '/chat/ctx', { query: { ctx: chatCtx, q } })
+      .then(r => r?.prompt ? r.prompt + (r.passages ? '\n\nRelevant course passages:\n' + (typeof r.passages === 'string' ? r.passages : JSON.stringify(r.passages)) : '') : '')
+      .catch(() => '')
+    : ''
+  const context = ctxText ? '' : await scopeContext(event, scope, models)
     .catch((e: any) => `(The live server data could not be loaded right now: ${e?.statusMessage || e?.message}. Say so if the question needs it.)`)
   const usable = models.filter(m => !m.uncensored)
   const model = usable.find(m => m.name === body.model)?.name ?? await jobModel('ask', event).catch(() => null) ?? usable.find(m => m.warm)?.name ?? usable[0]?.name
@@ -78,7 +85,7 @@ export default defineEventHandler(async (event) => {
   const messages: Msg[] = [
     {
       role: 'system',
-      content: SYSTEM + SCOPE_HINT[scope] + '\n'
+      content: ctxText ? SYSTEM + '\nNever use emoji, emoji in headings or decorative symbols in your answers.\n' + (web ? WEB_HINT : '') + '\n' + ctxText + (body.incognito === true ? '' : memoryPrompt() ? '\n\n' + memoryPrompt() : '') : SYSTEM + SCOPE_HINT[scope] + '\n'
         + 'Never use emoji, emoji in headings or decorative symbols in your answers.\n'
         + (scope === 'metrics' || scope === 'chat' || scope === 'home' ? AI_CATALOG : '')
         + (web ? WEB_HINT : '') + (scope === 'notes' ? '' : ACTION_HINT) + '\nLive data:\n' + context

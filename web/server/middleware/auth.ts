@@ -8,9 +8,21 @@
  *    sign-in page when the owner allows guests (Settings → Users).
  * 2b. /api/ingest/* is for devices (phone, PC script) that post without a browser: it skips the origin and session
  *    checks above but still passed the tailnet/LAN gate; each handler there must check its own device token.
+ * 2c. a share link (fromShare, utils/auth.ts) is handled first and only reaches the Puzzles API
  * 3. writes must come from the dashboard's own origin (SameSite=strict alone lets sibling *.ts.net apps through)
  */
 export default defineEventHandler((event) => {
+  // a share-link visit sees the Puzzles add-on and nothing else (fromShare); the puzzle data is the owner's own on purpose
+  const share = fromShare(event)
+  if (share) {
+    event.context.share = share
+    event.context.inside = false
+    const p = event.path.split('?')[0]!
+    if (!p.startsWith('/api/')) return
+    if (event.method !== 'GET' && event.method !== 'HEAD' && !sameOrigin(event)) throw createError({ statusCode: 403, statusMessage: 'cross-origin write' })
+    if (p === '/api/puzzles' || p.startsWith('/api/puzzles/') || (event.method === 'GET' && (p === '/api/auth/status' || p === '/api/locale'))) return
+    throw createError({ statusCode: 403, statusMessage: 'not part of the shared link' })
+  }
   const inside = fromInsideCt(event)
   event.context.inside = inside
   const guest = tailnetGuests() && !!event.node.req.headers['tailscale-user-login']

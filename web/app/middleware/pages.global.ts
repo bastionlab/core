@@ -3,6 +3,7 @@
  * (runs after auth.global: global middleware go by file name)
  */
 export default defineNuxtRouteMiddleware(async (to) => {
+  if (useState('share').value) return // a share link only has /puzzles (auth.global), no add-on list to ask for
   const { list, off, load, pageOn, pageAllowed } = useAddons()
   if (to.path === '/login') return
   if (!pageAllowed(to.path)) return to.path === '/' ? undefined : navigateTo('/')

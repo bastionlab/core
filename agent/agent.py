@@ -126,6 +126,17 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, marketplace_local())
             if u.path == "/marketplace/scan":
                 return self._send(200, marketplace_scan(q["id"]))
+            if u.path == "/chat/ctx":
+                c = str(q.get("ctx") or "")
+                if not re.fullmatch(r"[a-z0-9-]+:[A-Za-z0-9_.-]{1,48}", c):
+                    raise ValueError("bad ctx")
+                fn = dash_sdk.CHAT_CTX.get(c.split(":")[0])
+                if not fn:
+                    return self._send(404, {"error": "unknown ctx"})
+                r = fn(c.split(":", 1)[1], q.get("q") or None)
+                if not r:
+                    return self._send(404, {"error": "unknown ctx"})
+                return self._send(200, {"prompt": r.get("prompt", ""), "passages": r.get("passages", "")})
             if u.path in dash_sdk.STREAMS:
                 return dash_sdk.STREAMS[u.path](self, q)
             fn, m = dash_sdk.route("GET", u.path)
@@ -153,7 +164,7 @@ class H(BaseHTTPRequestHandler):
                                                    [i for i in body.get("images") or [] if isinstance(i, dict)], body.get("fork"),
                                                    body.get("team") is True, body.get("plan") is True, body.get("quiet") is True,
                                                    body.get("push") is not False, body.get("memory"),
-                                                   str(body.get("nonce") or "")[:64]))
+                                                   str(body.get("nonce") or "")[:64], ctx=body.get("ctx")))
             if u.path == "/claude/usage":
                 return self._send(200, claude_usage(refresh=True))
             if u.path == "/net/shaper":

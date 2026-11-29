@@ -196,7 +196,7 @@ export function useAskSettings() {
 // one running answer per scope, kept outside the component: leave the page mid-answer, come back, Stop still works
 const controllers: Record<string, AbortController | null> = {}
 
-export function useAsk(scope: string, turns: Ref<Turn[]>, onChange?: () => void, incognito?: () => boolean) {
+export function useAsk(scope: string, turns: Ref<Turn[]>, onChange?: () => void, incognito?: () => boolean, chatCtx?: () => string | undefined) {
   const { model, think, web, models, refreshModels } = useAskSettings()
   const busy = computed(() => turns.value.some(t => t.busy))
 
@@ -212,7 +212,7 @@ export function useAsk(scope: string, turns: Ref<Turn[]>, onChange?: () => void,
     try {
       const res = await fetch('/api/ai/ask', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
-        body: JSON.stringify({ q: text, model: model.value, think: think.value, web: web.value, scope, history, ...(incognito?.() ? { incognito: true } : {}) }),
+        body: JSON.stringify({ q: text, model: model.value, think: think.value, web: web.value, scope, history, ...(incognito?.() ? { incognito: true } : {}), ...(chatCtx?.() ? { ctx: chatCtx() } : {}) }),
       })
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.statusMessage || `HTTP ${res.status}`)
       const reader = res.body.getReader(), dec = new TextDecoder()

@@ -92,6 +92,21 @@ export function fromLan(event: H3Event) {
   return want.length >= 32 && got.length === want.length && timingSafeEqual(got, want)
 }
 
+/**
+ * A share-link visit (addons/dev/share/share.mjs, app link): dash-share proxies it from loopback with x-forwarded-for and
+ * x-dash-share = the key from /etc/dash-share/app.env (systemd hands it over as DASH_SHARE_APP_KEY). Returns what the link
+ * opens ('puzzles') or null — also null when no key is set, which switches the whole thing off. Anything sent through
+ * Caddy or `tailscale serve` has no key, so a forged header gets nowhere.
+ */
+export function fromShare(event: H3Event): 'puzzles' | null {
+  const key = String(process.env.DASH_SHARE_APP_KEY || '').trim()
+  const ip = event.node.req.socket.remoteAddress ?? ''
+  if (key.length < 32 || !(ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1')) return null
+  const got = Buffer.from(String(event.node.req.headers['x-dash-share'] ?? ''))
+  const want = Buffer.from(key)
+  return got.length === want.length && timingSafeEqual(got, want) ? 'puzzles' : null
+}
+
 /** a write's Origin (or Referer, if a browser left Origin out) must be this host */
 export function sameOrigin(event: H3Event) {
   const h = event.node.req.headers

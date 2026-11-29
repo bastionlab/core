@@ -55,7 +55,8 @@
     "sure": "Sure?",
     "retry": "Retry",
     "edit": "Edit",
-    "agentErr": "Could not reach the agent: {msg}"
+    "agentErr": "Could not reach the agent: {msg}",
+    "shareDown": "Puzzles is not reachable right now, try again in a bit."
   },
   "nav": {
     "home": "Home",
@@ -388,6 +389,7 @@
     "searches": "Searches"
   },
   "ask": {
+    "uploading": "Uploading…",
     "proposalSent": "Started earlier, see the jobs tray",
     "compacted": "context compacted · {pre} → {post} tokens",
     "compactedShort": "context compacted",

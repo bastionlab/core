@@ -28,17 +28,43 @@ watch([q, imgs], () => {
 }, { deep: true })
 
 const uploading = ref(0)
-const imgErr = ref('')
+interface Pend { id: number, name: string, size: number, kind: 'img' | 'file', url?: string, err?: string, gone?: boolean }
+const pending = ref<Pend[]>([])
+const meta = ref<Record<string, { size: number }>>({}) // sizes of files uploaded in this session (not persisted)
+let pid = 0
+function drop(it: Pend) { if (it.url) URL.revokeObjectURL(it.url); const i = pending.value.findIndex(x => x.id === it.id); if (i >= 0) pending.value.splice(i, 1) }
+function dropPending(it: Pend) { it.gone = true; drop(it) }
+const ext = (n: string) => (/\.([a-z0-9]+)$/i.exec(n)?.[1] ?? '').toLowerCase()
+const fileIcon = (n: string) => {
+  const e = ext(n)
+  if (e === 'pdf') return 'file-text'
+  if (['txt', 'md', 'log', 'csv'].includes(e)) return 'file-text'
+  if (['json', 'yaml', 'yml', 'py', 'ts', 'js', 'sh'].includes(e)) return 'code'
+  if (['zip', 'tar', 'gz', '7z'].includes(e)) return 'archive'
+  return 'clip'
+}
+const human = (b: number) => b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`
+const fileMeta = (n: string) => [ext(fileLabel(n)).toUpperCase(), meta.value[n] ? human(meta.value[n].size) : ''].filter(Boolean).join(' · ')
 const file = ref<HTMLInputElement>()
 const isImg = (n: string) => /\.(jpg|png|webp)$/.test(n) && !n.includes('-')
 const fileLabel = (n: string) => n.replace(/^[a-f0-9]{24}-/, '')
 // photos get shrunk in the page first; anything else (pdf, text, zip…) goes up as it is
 const shrinkable = (f: File) => /^image\/(jpeg|png|webp|gif|bmp|avif)$/.test(f.type)
 async function addImages(files: Iterable<File>) {
-  imgErr.value = ''
-  for (const f of files) {
+  const items = [...files].map<[File, Pend]>(f => {
+    const it: Pend = reactive({ id: ++pid, name: f.name || 'file', size: f.size, kind: shrinkable(f) ? 'img' : 'file' })
+    if (it.kind === 'img') it.url = URL.createObjectURL(f)
+    pending.value.push(it)
+    return [f, it]
+  })
+  for (const [f, it] of items) {
+    if (it.gone) continue
     uploading.value++
-    try { const up = shrinkable(f) ? await uploadNoteImage(f, '/api/chat/image') : await uploadChatFile(f); imgs.value.push(up); emit('file', f, up) } catch (e: any) { imgErr.value = `${f.name || 'file'} failed: ${e?.data?.statusMessage || e?.statusMessage || e?.message}` } finally { uploading.value-- }
+    try {
+      const up = it.kind === 'img' ? await uploadNoteImage(f, '/api/chat/image') : await uploadChatFile(f)
+      if (it.gone) continue
+      meta.value[up] = { size: f.size }; imgs.value.push(up); emit('file', f, up); drop(it)
+    } catch (e: any) { if (!it.gone) it.err = `${e?.data?.statusMessage || e?.statusMessage || e?.message || 'failed'}` } finally { uploading.value-- }
   }
 }
 function onPaste(e: ClipboardEvent) {
@@ -46,7 +72,8 @@ function onPaste(e: ClipboardEvent) {
   const files = [...(e.clipboardData?.files ?? [])]
   if (files.length) { e.preventDefault(); addImages(files) }
 }
-function onDrop(e: DragEvent) { if (props.images) addImages(e.dataTransfer?.files ?? []) }
+// copy the list first: a DragEvent's FileList is emptied once the handler returns, so only the first file got through
+function onDrop(e: DragEvent) { if (props.images) addImages([...(e.dataTransfer?.files ?? [])]) }
 function onPick() { const fs = [...(file.value?.files ?? [])]; file.value!.value = ''; addImages(fs) } // copy before clearing empties the list
 // grows with what is typed (up to ~8 lines); Enter sends, Shift+Enter starts a new line
 const box = ref<HTMLTextAreaElement>()
@@ -211,11 +238,11 @@ async function mic() {
 onBeforeUnmount(() => { if (mr?.state === 'recording') { recSecs.value = 0; mr.stop() } })
 const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`
 
-defineExpose({ attach: (name: string) => imgs.value.push(name), setText: (v: string, files?: string[]) => { q.value = v; if (files) imgs.value = [...files]; nextTick(() => { box.value?.focus(); fit() }) } })
+defineExpose({ attach: (name: string) => imgs.value.push(name), addFiles: (fs: File[]) => { if (props.images) addImages(fs) }, setText: (v: string, files?: string[]) => { q.value = v; if (files) imgs.value = [...files]; nextTick(() => { box.value?.focus(); fit() }) } })
 </script>
 
 <template>
-  <form class="askbar" @submit.prevent="send" @dragover.prevent @drop.prevent="onDrop">
+  <form class="askbar" @submit.prevent="send" @dragover.prevent @drop.prevent.stop="onDrop">
     <Transition name="cmds">
     <div v-if="items.length" ref="list" class="cmds" role="listbox">
       <button
@@ -233,14 +260,26 @@ defineExpose({ attach: (name: string) => imgs.value.push(name), setText: (v: str
     </div>
     </Transition>
     <div v-if="voiceErr" class="att"><span class="small bad">{{ voiceErr }}</span></div>
-    <TransitionGroup v-if="images && (imgs.length || uploading || imgErr)" name="list" tag="div" class="att">
+    <TransitionGroup v-if="images && (imgs.length || pending.length)" name="list" tag="div" class="att">
       <span v-for="(n, i) in imgs" :key="n" class="th">
-        <img v-if="isImg(n)" :src="`/api/chat/img/${n}`" alt="screenshot">
-        <span v-else class="fchip small" :title="fileLabel(n)"><Icon name="clip" :size="13" /> {{ fileLabel(n) }}</span>
+        <a v-if="isImg(n)" :href="`/api/chat/img/${n}`" target="_blank" rel="noopener"><img :src="`/api/chat/img/${n}`" alt="screenshot"></a>
+        <span v-else class="fcard" :title="fileLabel(n)">
+          <span class="ftile"><Icon :name="fileIcon(fileLabel(n))" :size="16" /></span>
+          <span class="ftxt"><span class="fn">{{ fileLabel(n) }}</span><span class="fm">{{ fileMeta(n) }}</span></span>
+        </span>
         <button type="button" :title="$t('ask.removeImage')" :aria-label="$t('ask.removeImage')" @click="imgs.splice(i, 1)"><Icon name="x" :size="12"/></button>
       </span>
-      <span v-if="uploading" key="up" class="small faint">uploading…</span>
-      <span v-if="imgErr" key="err" class="small bad">{{ imgErr }}</span>
+      <span v-for="p in pending" :key="'p' + p.id" class="th">
+        <span v-if="p.kind === 'img' && !p.err" class="pimg">
+          <img :src="p.url" alt="">
+          <span class="dim"><span class="spin" /></span>
+        </span>
+        <span v-else class="fcard" :class="{ err: p.err }" :title="p.name">
+          <span class="ftile"><Icon v-if="p.err" name="x" :size="16" /><span v-else class="spin" /></span>
+          <span class="ftxt"><span class="fn">{{ p.name }}</span><span class="fm" :class="{ bad: p.err }">{{ p.err || $t('ask.uploading') }}</span></span>
+        </span>
+        <button type="button" :title="$t('ask.removeImage')" :aria-label="$t('ask.removeImage')" @click="dropPending(p)"><Icon name="x" :size="12"/></button>
+      </span>
     </TransitionGroup>
     <div class="line">
       <Icon name="spark" :size="17" class="spark" />
@@ -302,8 +341,18 @@ defineExpose({ attach: (name: string) => imgs.value.push(name), setText: (v: str
 }
 .att { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0 6px 31px; }
 .th { position: relative; }
-.th img { display: block; height: 52px; max-width: 110px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
-.fchip { display: flex; align-items: center; gap: 5px; height: 30px; max-width: 180px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th img { display: block; height: 56px; max-width: 112px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+.pimg { position: relative; display: block; }
+.pimg .dim { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--bg) 45%, transparent); }
+.spin { display: block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.fcard { display: flex; align-items: center; gap: 8px; height: 44px; max-width: 220px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--panel-2); }
+.fcard.err { border-color: color-mix(in srgb, var(--bad) 50%, transparent); }
+.ftile { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 6px; background: var(--panel); color: var(--muted); }
+.ftxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.fn { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm { font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm.bad { color: var(--bad); }
 .th button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); font-size: 10px; line-height: 1; padding: 0; cursor: pointer; }
 .th button { transition: transform var(--dur-fast) var(--ease-out); }
 .th button:active { transform: scale(.94); }

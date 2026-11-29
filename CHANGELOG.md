@@ -4,6 +4,12 @@ What changed in each core release (add-ons keep their own). Newest first.
 
 ## Unreleased
 
+### Fixes
+
+- Chat: dropping several files attaches all of them, not just the first; drop anywhere on the chat page (drop area framed in the conversation). Attachments show at once with a preview, upload spinner, file type, size and per-file errors.
+- Read-only chat: a `case ... ) cmd` line passed whole without checking the command; it is checked now. Subshells `( ... )`, awk comparisons, `str.replace`/`list.remove`, urllib GETs and read-only sqlite3 in Python now pass.
+- Read-only chat no longer blocks reads that set a shell variable (`T=$(cat token); curl ...`), `tailscale serve status`, `lvs`, `ollama ps`, `docker system df`, `bash -n` and a few more.
+
 ## 0.1.6 (2026-11-17)
 
 ### Features

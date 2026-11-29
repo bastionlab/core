@@ -7,6 +7,8 @@ export interface Chat {
   pinned?: boolean
   /** sidebar folder (free text, ≤24 chars) · task: the scheduled task that made this chat */
   folder?: string, task?: string
+  /** an add-on's context for this chat, "<addon>:<id>" (max 64): the agent / local engine add what that add-on knows (study: course materials) */
+  ctx?: string
   /** Claude may hand work to cheaper subagents (default on) · incognito: never stored or synced */
   team?: boolean, incognito?: boolean
   /** AI title: when it was last set (ms) · titleManual is set when the user names a chat by hand (never overwritten) */

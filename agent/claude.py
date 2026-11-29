@@ -167,7 +167,7 @@ def _route(prompt, auto, want_model, want_effort, want_team, want_plan):
     return out
 
 
-def claude_send(chat, session, prompt, auto, model=None, effort=None, images=None, fork=None, team=False, plan=False, quiet=False, notify=True, memory=None, nonce=None):
+def claude_send(chat, session, prompt, auto, model=None, effort=None, images=None, fork=None, team=False, plan=False, quiet=False, notify=True, memory=None, nonce=None, ctx=None):
     unit = _cc_unit(chat)
     if not CC_UUID.fullmatch(session or ""):
         raise ValueError("bad session id")
@@ -227,12 +227,26 @@ def claude_send(chat, session, prompt, auto, model=None, effort=None, images=Non
     else:
         mode = "[Mode for this message: READ-ONLY. Auto is off.]"
     _cc_write(CC_DIR / f"{turn}.prompt", f"{mode}\n\n{prompt}")
+    ctx_prompt, ctx_dirs = "", []
+    if isinstance(ctx, str) and re.fullmatch(r"[a-z0-9-]+:[A-Za-z0-9_.-]{1,48}", ctx):
+        try:
+            import dash_sdk
+            fn = dash_sdk.CHAT_CTX.get(ctx.split(":")[0])
+            if fn:
+                c = fn(ctx.split(":", 1)[1], None) or {}
+                ctx_prompt = str(c.get("prompt") or "")
+                ctx_dirs = [d for d in c.get("dirs") or [] if os.path.isdir(d)]
+        except Exception as e:  # a broken provider must never stop a send
+            print(f"chat ctx {ctx}: {e}", flush=True)
     cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
            *(["--resume", fork["from"], "--resume-session-at", fork["at"], "--fork-session", "--session-id", session] if fork
              else ["--resume" if known else "--session-id", session]), "--permission-prompts", "none",
            "--append-system-prompt", CC_SYSTEM + (CC_AUTO if auto and not plan else CC_PLAN_AUTO if auto else CC_RO) +(CC_TEAM if team else "") + (CC_PLAN if plan else "")
-           + (("\n\n" + memory.strip()[:2000]) if isinstance(memory, str) and memory.strip() else ""),
+           + (("\n\n" + memory.strip()[:2000]) if isinstance(memory, str) and memory.strip() else "")
+           + (("\n\n" + ctx_prompt) if ctx_prompt else ""),
            "--disallowedTools", "AskUserQuestion"]
+    for d in ctx_dirs:
+        cmd += ["--add-dir", d]
     if team:
         agents = {k: v for k, v in TEAM.items() if auto and not plan or k != "builder"}
         _cc_write(CC_DIR / "team.json", json.dumps(agents))

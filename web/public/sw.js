@@ -3,7 +3,7 @@
 // this one, this worker answers with a hop to the other, keeping the path. `?sw-hop` marks a hop, so if both are
 // down it stops with a note instead of bouncing back and forth.
 // Offline: /_nuxt assets are cache-first, the last good page shell opens without a connection, and /api GETs fall
-// back to their last answer (header x-sw-cached). A small allowlist of local data writes (notes, habits, kanji,
+// back to their last answer (header x-sw-cached). A small allowlist of local data writes (notes, habits, languages,
 // chats, designs, …) is queued in IndexedDB while offline and replayed oldest first when the connection is back;
 // everything else (host actions, Claude, external services) is never queued. Pages learn the state by message.
 // It also shows push notifications (agent/push.py, Settings → Notifications); a tap opens the page they're about.
@@ -21,7 +21,7 @@ const NO_CACHE = ['/api/auth/', '/api/account', '/api/users', '/api/settings', '
 // pure local data writes that may wait in the queue
 function queueable(method, p) {
   if (method === 'POST') {
-    return ['/api/notes/action', '/api/kanji/action', '/api/chats', '/api/learn/action', '/api/locale'].includes(p)
+    return ['/api/notes/action', '/api/lang/action', '/api/chats', '/api/learn/action', '/api/locale'].includes(p)
       || p.startsWith('/api/habits/') || p.startsWith('/api/synced/')
   }
   return (method === 'PUT' || method === 'PATCH') && (p.startsWith('/api/habits/') || p.startsWith('/api/synced/'))
