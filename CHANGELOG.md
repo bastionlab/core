@@ -4,6 +4,8 @@ What changed in each core release (add-ons keep their own). Newest first.
 
 ## Unreleased
 
+## 0.1.7 (2026-11-29)
+
 ### Fixes
 
 - Chat: dropping several files attaches all of them, not just the first; drop anywhere on the chat page (drop area framed in the conversation). Attachments show at once with a preview, upload spinner, file type, size and per-file errors.
