@@ -4,6 +4,8 @@ What changed in each core release (add-ons keep their own). Newest first.
 
 ## Unreleased
 
+## 0.1.8 (2026-12-25)
+
 ### Fixes
 - Chat: the auto model choice sticks within a chat (short follow-ups like "go" no longer drop to Haiku and lose the cache), Auto takes the recommended option instead of stopping to ask, and background subagents get up to 2 h instead of being killed after 10 min.
 - Chat turns start about 11k tokens lighter (no claude.ai MCP, no video plugins, no coding-session memory, fewer tools), and the system prompt is re-sent every turn so mode and rule changes reach existing chats.
