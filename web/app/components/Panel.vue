@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** every panel folds from its header and starts open: pages are split into tabs (<PageTabs>), so nothing needs to start folded any more
- *  (fold="closed"/"phone" are still accepted and mean the same as open). The viewer's own fold sticks per panel (localStorage). */
-const props = withDefaults(defineProps<{ title: string, sub?: string, id?: string, fold?: 'open' | 'closed' | 'phone' }>(), { fold: 'open' })
+/** A panel is static (no chevron) unless it names a fold: then its header folds and the viewer's own choice sticks per panel
+ *  (localStorage). fold="open" starts open, fold="closed" starts closed, fold="phone" starts closed on phones only.
+ *  Use a fold only for long or optional sections; main content of a page stays static. */
+const props = withDefaults(defineProps<{ title: string, sub?: string, id?: string, fold?: 'open' | 'closed' | 'phone' }>(), {})
 if (typeof window !== 'undefined') try {
   if (!localStorage.getItem('panels:v2')) {
     for (const k of Object.keys(localStorage)) if (k.startsWith('panel:')) localStorage.removeItem(k)
@@ -10,8 +11,12 @@ if (typeof window !== 'undefined') try {
 } catch {}
 const key = props.id ? `panel:${props.id}` : `panel:${useRoute().path}:${props.title}`
 const oldKey = `panel:${props.id ?? props.title}`
+const startOpen = () => !(props.fold === 'closed' || (props.fold === 'phone' && window.matchMedia('(max-width: 640px)').matches))
 const open = ref(true)
-if (props.fold) try { const v = localStorage.getItem(key) ?? localStorage.getItem(oldKey); if (v) open.value = v === '1' } catch {}
+if (props.fold) {
+  open.value = startOpen()
+  try { const v = localStorage.getItem(key) ?? localStorage.getItem(oldKey); if (v) open.value = v === '1' } catch {}
+}
 const skinned = useSkinned('Panel')
 function toggle() {
   if (!props.fold) return
@@ -21,7 +26,7 @@ function toggle() {
 </script>
 
 <template>
-  <component :is="skinned" v-if="skinned" v-bind="{ ...$props, fold: 'open' }"><template v-for="(_, n) in $slots" #[n]="p"><slot :name="n" v-bind="p ?? {}" /></template></component>
+  <component :is="skinned" v-if="skinned" v-bind="{ ...$props, fold: props.fold ?? 'open' }"><template v-for="(_, n) in $slots" #[n]="p"><slot :name="n" v-bind="p ?? {}" /></template></component>
   <section v-else :id="id" class="panel" :class="{ folded: !open }">
     <header :class="{ toggle: fold }" :role="fold ? 'button' : undefined" :tabindex="fold ? 0 : undefined" :aria-expanded="fold ? open : undefined" @click="toggle" @keydown.enter.self.prevent="toggle" @keydown.space.self.prevent="toggle">
       <Icon v-if="fold" name="arrow" :size="15" class="chev" />

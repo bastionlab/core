@@ -29,13 +29,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <style scoped>
 .tray-scrim { position: fixed; inset: 0; z-index: 70; }
 .tray {
-  position: absolute; left: 212px; bottom: 16px; width: min(460px, calc(100vw - 28px)); max-height: 70vh; overflow-y: auto;
+  position: absolute; left: calc(var(--side-w, 200px) + 12px); bottom: 16px; width: min(460px, calc(100vw - 28px)); max-height: 70vh; overflow-y: auto;
   background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 10px 10px 2px;
   box-shadow: 0 16px 40px rgb(0 0 0 / .5);
 }
 .th { display: flex; align-items: center; gap: 10px; margin: 0 0 8px 4px; }
 .th b { flex: 1; }
-@media (max-width: 900px) { .tray { left: 76px; } }
 @media (max-width: 640px) {
   .tray-scrim { background: rgb(0 0 0 / .45); }
   .tray { left: 8px; right: 8px; width: auto; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 52px); }

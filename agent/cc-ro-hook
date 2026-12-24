@@ -20,6 +20,35 @@ last who w arch nproc printenv which whereis type du df free lsblk blkid lscpu l
 mpstat ps pgrep pidof top lsof ss netstat dig nslookup host ping getent tree sleep seq expr bc numfmt locale tty
 sensors pveversion pct-status ls-files local-sum stty ldd file iconv jq gzip-test lsattr getfacl namei
 lvs vgs pvs shellcheck : wait cd export unset set local declare read shift break continue return exit""".split())
+# read-only programs that also have a writing form; these argv checks catch it (2026-12-24: all were allowed as root)
+def _opt(a, short, long=()):
+    return any((x.startswith("-") and not x.startswith("--") and any(c in x[1:] for c in short)) or
+               any(x == l or x.startswith(l + "=") for l in long) for x in a)
+
+
+def _positional(a, takes_value, ok_prefix):
+    """args that are neither options nor the value of an option in takes_value (ok_prefix ones are fine: date +%F)"""
+    out, skip = [], False
+    for x in a:
+        if skip:
+            skip = False
+        elif x in takes_value:
+            skip = True
+        elif not x.startswith("-") and not (ok_prefix and x.startswith(ok_prefix)):
+            out.append(x)
+    return out
+
+
+PURE_BUT = {
+    "date": lambda a: _opt(a, "s", ("--set",)) or bool(_positional(a, ("-d", "--date", "-r", "--reference", "-I"), "+")),
+    "hostname": lambda a: any(not x.startswith("-") for x in a) or _opt(a, "bF", ("--boot", "--file")),
+    "mount": lambda a: any(x not in ("-l", "--show-labels") for x in _positional(a, ("-t",), "") + [x for x in a if x.startswith("-") and x != "-t"]),
+    "tree": lambda a: _opt(a, "o"),
+    "xxd": lambda a: _opt(a, "r") or len([x for x in a if not x.startswith("-")]) > 1,
+    "iconv": lambda a: _opt(a, "o", ("--output",)),
+    "sensors": lambda a: _opt(a, "s", ("--set",)),
+    "hexdump": lambda a: False,
+}
 SHELL_WORDS = {"do", "then", "else", "elif", "!", "{", "}", "(", ")", "time"}
 WRAPPERS = {"timeout", "nice", "ionice", "stdbuf", "command", "builtin", "exec", "nohup"}
 GIT_RO = {"log", "status", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "shortlog",
@@ -211,6 +240,8 @@ def ok_argv(argv, stdin_code):
         rest = a if p in ("while", "until", "if") else []
         return ok_argv(rest, stdin_code)
     if p in PURE:
+        if p in PURE_BUT and PURE_BUT[p](a):
+            return False  # the writing form of an otherwise read-only program
         return not (p in ("export", "declare", "local", "set") and any(re.fullmatch(r"[A-Za-z_]\w*=.*", x) and not env_ok(x) for x in a))
     if p in WRAPPERS:
         while a and (a[0].startswith("-") or re.fullmatch(r"[\d.]+[smhd]?", a[0])):

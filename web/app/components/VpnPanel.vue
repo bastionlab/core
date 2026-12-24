@@ -2,6 +2,7 @@
 /** Remote access: pick how you reach Bastion from outside (Tailscale, Headscale, NetBird, WireGuard or home network only). Settings and the setup wizard. */
 type P = { id: string, name: string, installed: boolean, up: boolean, detail: string, set?: boolean, peers?: number }
 const emit = defineEmits<{ changed: [] }>()
+const { t } = useI18n()
 const d = ref<{ provider: string, providers: P[], lan?: string } | null>(null)
 const busy = ref(false)
 const err = ref('')
@@ -9,7 +10,7 @@ const f = reactive({ server: '', key: '', name: '', endpoint: '' })
 const peer = ref<{ name: string, config: string } | null>(null)
 const copied = ref(false)
 const cur = computed(() => d.value?.providers.find(p => p.id === d.value?.provider))
-const fail = (e: any) => { err.value = e?.data?.statusMessage || e?.statusMessage || e?.message || 'failed' }
+const fail = (e: any) => { err.value = e?.data?.statusMessage || e?.statusMessage || e?.message || t('auth.failed') }
 async function load() { try { d.value = await $fetch('/api/vpn') } catch (e) { fail(e) } }
 async function post(step: string, body: any) {
   busy.value = true; err.value = ''
@@ -27,7 +28,7 @@ onMounted(load)
   <div class="vpn">
     <Skeleton v-if="!d" kind="rows" :n="4" />
     <template v-else>
-      <div class="opts" role="radiogroup" aria-label="Remote access">
+      <div class="opts" role="radiogroup" :aria-label="$t('vpn.title')">
         <button v-for="p in d.providers" :key="p.id" type="button" class="opt" :class="{ on: p.id === d.provider }" role="radio" :aria-checked="p.id === d.provider" :disabled="busy" @click="choose(p.id)">
           <span class="dot" :class="p.up ? 'ok' : p.installed ? 'warn' : 'bad'" />
           <span class="what"><b>{{ p.name }}</b><span class="faint small">{{ p.detail }}</span></span>
@@ -36,35 +37,35 @@ onMounted(load)
 
       <div v-if="cur" class="detail">
         <template v-if="cur.id === 'tailscale'">
-          <p class="small muted">{{ cur.up ? 'Connected. Open Bastion from any device on your tailnet.' : 'Run tailscale up on this server, then reload.' }}</p>
+          <p class="small muted">{{ cur.up ? $t('vpn.tsUp') : $t('vpn.tsDown') }}</p>
         </template>
         <template v-else-if="cur.id === 'headscale' || cur.id === 'netbird'">
-          <input v-model="f.server" :placeholder="cur.id === 'headscale' ? 'https://headscale.example.com' : 'Management URL (optional)'" autocapitalize="off" spellcheck="false">
-          <input v-model="f.key" type="password" autocomplete="off" :placeholder="cur.id === 'headscale' ? 'Pre-auth key' : 'Setup key'">
+          <input v-model="f.server" :placeholder="cur.id === 'headscale' ? 'https://headscale.example.com' : $t('vpn.mgmt')" autocapitalize="off" spellcheck="false">
+          <input v-model="f.key" type="password" autocomplete="off" :placeholder="cur.id === 'headscale' ? $t('vpn.preauth') : $t('vpn.setupKey')">
           <div class="btns">
-            <button type="button" class="btn primary sm" :disabled="busy || !f.key || (cur.id === 'headscale' && !f.server)" @click="connect">Connect</button>
-            <span v-if="cur.id === 'headscale'" class="faint small">Moves this server's Tailscale client to your server.</span>
-            <span v-else-if="!cur.installed" class="faint small">NetBird is not installed on this server yet.</span>
+            <button type="button" class="btn primary sm" :disabled="busy || !f.key || (cur.id === 'headscale' && !f.server)" @click="connect">{{ $t('vpn.connect') }}</button>
+            <span v-if="cur.id === 'headscale'" class="faint small">{{ $t('vpn.moves') }}</span>
+            <span v-else-if="!cur.installed" class="faint small">{{ $t('vpn.nbMissing') }}</span>
           </div>
         </template>
         <template v-else-if="cur.id === 'wireguard'">
           <div v-if="!cur.set" class="btns">
-            <button type="button" class="btn primary sm" :disabled="busy || !cur.installed" @click="wgInit">Set up WireGuard</button>
-            <span class="faint small">{{ cur.installed ? 'Creates a wg0 interface on UDP 51820.' : 'Install wireguard-tools on this server first.' }}</span>
+            <button type="button" class="btn primary sm" :disabled="busy || !cur.installed" @click="wgInit">{{ $t('vpn.wgSetup') }}</button>
+            <span class="faint small">{{ cur.installed ? $t('vpn.wgCreates') : $t('vpn.wgInstall') }}</span>
           </div>
           <template v-else>
-            <p class="small muted">Forward UDP 51820 on your router to this server, then add a device.</p>
-            <input v-model="f.name" placeholder="Device name (phone)" autocapitalize="off" spellcheck="false">
-            <input v-model="f.endpoint" placeholder="Public host name or IP" autocapitalize="off" spellcheck="false">
-            <button type="button" class="btn primary sm" :disabled="busy || !f.endpoint" @click="addPeer">Add device</button>
+            <p class="small muted">{{ $t('vpn.wgForward') }}</p>
+            <input v-model="f.name" :placeholder="$t('vpn.devName')" autocapitalize="off" spellcheck="false">
+            <input v-model="f.endpoint" :placeholder="$t('vpn.endpoint')" autocapitalize="off" spellcheck="false">
+            <button type="button" class="btn primary sm" :disabled="busy || !f.endpoint" @click="addPeer">{{ $t('vpn.addDevice') }}</button>
             <div v-if="peer" class="peer">
-              <div class="btns"><b class="small">{{ peer.name }}</b><button type="button" class="btn sm" @click="copy">{{ copied ? 'Copied' : 'Copy config' }}</button></div>
+              <div class="btns"><b class="small">{{ peer.name }}</b><button type="button" class="btn sm" @click="copy">{{ copied ? $t('vpn.copied') : $t('vpn.copyConfig') }}</button></div>
               <pre class="mono small">{{ peer.config }}</pre>
-              <span class="faint small">Shown once. Paste it into the WireGuard app.</span>
+              <span class="faint small">{{ $t('vpn.shownOnce') }}</span>
             </div>
           </template>
         </template>
-        <p v-else class="small muted">Bastion is reachable on your home network only{{ d.lan ? ` (https://${d.lan})` : '' }}.</p>
+        <p v-else class="small muted">{{ $t('vpn.lanOnly', { lan: d.lan ? ` (https://${d.lan})` : '' }) }}</p>
       </div>
       <div v-if="err" class="errbox small">{{ err }}</div>
     </template>

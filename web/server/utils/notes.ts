@@ -193,7 +193,8 @@ export async function pickModel(job = 'notes') {
 
 async function chat(messages: any[], format?: any, job = 'notes') {
   const r: any = await $fetch('/api/chat', {
-    baseURL: ollamaBase(), headers: { 'X-Job': 'notes-tidy' }, method: 'POST', timeout: 300_000,
+    // X-Job = the real caller (research, trending, chat-title, …) so Cost books it right; plain notes stay notes-tidy
+    baseURL: ollamaBase(), headers: { 'X-Job': job === 'notes' ? 'notes-tidy' : job }, method: 'POST', timeout: 300_000,
     body: { model: await pickModel(job), stream: false, think: false, messages, options: { temperature: 0.2 }, ...(format ? { format } : {}) },
   })
   return String(r?.message?.content ?? '')

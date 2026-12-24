@@ -41,7 +41,7 @@ const sub = computed(() => !c.value ? '' : c.value.newer ? t('core.available', {
 </script>
 
 <template>
-  <Panel id="core" :title="$t('core.title')" :sub="sub" fold="phone">
+  <Panel id="core" :title="$t('core.title')" :sub="sub">
     <template #actions>
       <button type="button" class="btn ghost sm" :disabled="loading" @click="load(true)">{{ loading ? $t('common.checking') : $t('common.refresh') }}</button>
     </template>

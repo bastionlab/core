@@ -1,6 +1,10 @@
 <script setup lang="ts">
-const { data: o, error, updated, refresh } = useOverview()
-usePoll(refresh, 5000)
+// the frame (CT count, Metrics badge, live dot) polls the light /api/status; the full overview is kept warm once a
+// minute for what reads it without polling (palette, Add-ons, Dev). Home and Metrics poll the overview themselves.
+const { data: o, error, updated, refresh } = useShared<any>('status', '/api/status')
+usePoll(refresh, 10000)
+const { refresh: refreshOverview } = useOverview()
+usePoll(refreshOverview, 60000)
 
 const route = useRoute()
 const newBuild = useState<boolean>('newBuild', () => false) // set by plugins/fresh.client.ts
@@ -92,7 +96,13 @@ onMounted(() => {
 function openSheet() { editing.value = false; sheet.value = !sheet.value }
 function pick(to: string) { if (editing.value) togglePin(to); else { sheet.value = false; navigateTo(to) } }
 watch(() => route.path, () => (sheet.value = false))
-const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') sheet.value = false }
+const onKey = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') { sheet.value = false; allOpen.value = false }
+  const el = e.target as HTMLElement | null
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && !phone() && !el?.closest?.('input, textarea, select, [contenteditable]')) {
+    e.preventDefault(); setSide(sideMode.value === 'hidden' ? 'full' : 'hidden')
+  }
+}
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
 
@@ -112,12 +122,49 @@ const palette = useState('palette:open', () => false)
 const { restore } = useRuns()
 onMounted(restore)
 // pages that fill the screen and scroll inside themselves: no top bar, no pull
-const FULL = ['/chat', '/mail']
+const FULL = ['/chat', '/mail', '/atlas']
 const full = computed(() => FULL.includes(route.path))
 const pull = usePull(() => full.value || sheet.value || palette.value || route.path === '/dev')
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const stateText = computed(() => (down.value ? tr('nav.down') : stale.value ? tr('nav.stale') : tr('nav.live')))
 // a skin (Designs add-on) may bring its own navigation; it gets the same pages, badges and live state
+// desktop sidebar: full, rail (icons only) or hidden (a peek button brings it back). Kept per device; a laptop-width
+// screen with no saved choice starts in rail. Phones have no sidebar, so this never applies there.
+type SideMode = 'full' | 'rail' | 'hidden'
+const sideMode = useState<SideMode>('sideMode', () => 'full')
+onMounted(() => {
+  let v: string | null = null
+  try { v = localStorage.getItem('side:mode') } catch {}
+  sideMode.value = v === 'full' || v === 'rail' || v === 'hidden' ? v : window.matchMedia('(max-width: 1100px)').matches ? 'rail' : 'full'
+})
+function setSide(m: SideMode) { sideMode.value = m; try { localStorage.setItem('side:mode', m) } catch {} }
+// rail: only the pinned apps show; "All apps" opens every page with a filter and pin toggles. Pins are per device.
+const RAIL_MAX = 6
+const railPins = useState<string[] | null>('side:pins', () => null)
+onMounted(() => {
+  try { const v = JSON.parse(localStorage.getItem('side:pins') || 'null'); if (Array.isArray(v)) railPins.value = v } catch {}
+})
+const pinnedPaths = computed(() => {
+  const all = nav.value.map(n => n.to)
+  const saved = (railPins.value ?? ['/', '/chat', '/media', '/dev', '/metrics']).filter(p => all.includes(p))
+  return (railPins.value ? saved : saved.length ? saved : all).slice(0, RAIL_MAX)
+})
+const railNav = computed(() => (sideMode.value === 'rail' ? nav.value.filter(n => pinnedPaths.value.includes(n.to)) : nav.value))
+const allOpen = ref(false)
+const allQ = ref('')
+const allList = computed(() => {
+  const q = allQ.value.trim().toLowerCase()
+  return nav.value.filter(n => !q || n.label.toLowerCase().includes(q))
+})
+function toggleRailPin(to: string) {
+  const cur = pinnedPaths.value
+  let next = cur.includes(to) ? cur.filter(p => p !== to) : [...cur, to]
+  if (next.length > RAIL_MAX) return
+  railPins.value = next
+  try { localStorage.setItem('side:pins', JSON.stringify(next)) } catch {}
+}
+function openAll() { allQ.value = ''; allOpen.value = !allOpen.value }
+watch(() => route.path, () => (allOpen.value = false))
 const demo = useRuntimeConfig().public.demo // demo mode (demo/README.md): the sample-data note
 const SkinNav = useSkinned('Nav')
 // …and may paint a full-page backdrop behind everything, and frame each page (title, chrome, layout)
@@ -127,27 +174,36 @@ const upText = computed(() => `${o.value?.cts?.filter((c: any) => c.status === '
 </script>
 
 <template>
-  <div class="shell" :class="{ skinned: SkinNav, barhid: barHidden && !sheet }">
+  <div class="shell" :class="[{ skinned: SkinNav, barhid: barHidden && !sheet }, 'side-' + sideMode]">
     <component :is="SkinBackdrop" v-if="SkinBackdrop" :path="route.path" />
+    <button type="button" class="side-peek" :aria-label="$t('nav.showSide')" :title="$t('nav.showSide')" @click="setSide('full')" />
     <button v-if="barHidden && !sheet" type="button" class="tab-peek" :aria-label="$t('nav.showMenu')" @click="barHidden = false" />
     <component :is="SkinNav" v-if="SkinNav" :nav="nav" :path="route.path" :badge="badge" :mark="mark" :state="state" :state-text="stateText" :up="upText" :full="full" @search="palette = true" />
     <template v-else>
     <aside class="side">
-      <NuxtLink to="/" class="brand">
-        <span class="logo">bastion</span>
+      <div class="side-head">
+        <NuxtLink to="/" class="brand">
+        <span class="logo"><span class="lw">bastion</span><span class="lm" aria-hidden="true">b</span></span>
         <span class="dot" :class="state" :title="stateText" />
       </NuxtLink>
+        <div class="side-ctl">
+          <button type="button" class="side-btn" :aria-label="$t(sideMode === 'full' ? 'nav.railSide' : 'nav.fullSide')" :title="$t(sideMode === 'full' ? 'nav.railSide' : 'nav.fullSide')" @click="setSide(sideMode === 'full' ? 'rail' : 'full')"><Icon name="panel-left" :size="16" /></button>
+          <button type="button" class="side-btn" :aria-label="$t('nav.hideSide')" :title="$t('nav.hideSide')" @click="setSide('hidden')"><Icon name="x" :size="16" /></button>
+        </div>
+      </div>
       <button type="button" class="find" @click="palette = true">
         <Icon name="search" :size="16" class="i" /><span class="l">{{ $t('common.search') }}</span><kbd class="l">{{ mac ? 'Cmd' : 'Ctrl' }} K</kbd>
       </button>
       <nav>
-        <NuxtLink v-for="n in nav" :key="n.to" :to="n.to" :aria-label="n.label" :class="{ on: route.path === n.to }">
+        <NuxtLink v-for="n in railNav" :key="n.to" :to="n.to" :aria-label="n.label" :data-label="n.label" :class="{ on: route.path === n.to }">
           <Icon :name="n.icon" class="i" /><span class="l">{{ n.label }}</span>
           <span v-if="badge(n.to)" class="badge">{{ badge(n.to) }}</span>
           <span v-if="mark(n.to)" class="cmark" :class="mark(n.to)" :title="markTitle(mark(n.to))" />
         </NuxtLink>
       </nav>
+      <button type="button" class="side-btn side-all" :class="{ on: allOpen }" :aria-expanded="allOpen" :aria-label="$t('nav.allPages')" :title="$t('nav.allPages')" @click="openAll"><Icon name="grid" :size="16" /></button>
       <div class="side-jobs"><JobsButton /></div>
+      <button type="button" class="side-btn side-exp" :aria-label="$t('nav.fullSide')" :title="$t('nav.fullSide')" @click="setSide('full')"><Icon name="panel-left" :size="16" /></button>
       <div class="foot small faint" :title="updated ? new Date(updated).toLocaleString() : ''">
         {{ o?.cts?.filter((c: any) => c.status === 'running').length ?? '–' }}/{{ o?.cts?.length ?? '–' }} {{ $t('nav.up') }} · {{ stateText }}
       </div>
@@ -201,6 +257,22 @@ const upText = computed(() => `${o.value?.cts?.filter((c: any) => c.status === '
       <Icon name="refresh" :size="18" :style="{ transform: `rotate(${pull.dist.value * 3}deg)` }" />
     </div>
 
+    <Transition name="allpop">
+      <div v-if="allOpen && sideMode === 'rail'" class="allscrim" @click="allOpen = false" />
+    </Transition>
+    <Transition name="allpop">
+      <div v-if="allOpen && sideMode === 'rail'" class="allpop" role="dialog" :aria-label="$t('nav.allPages')">
+        <input v-model="allQ" type="search" class="allq" :placeholder="$t('common.search')" :aria-label="$t('common.search')">
+        <div class="allgrid">
+          <div v-for="n in allList" :key="n.to" class="allrow" :class="{ on: route.path === n.to }">
+            <NuxtLink :to="n.to" class="allgo" @click="allOpen = false"><Icon :name="n.icon" :size="18" /><span>{{ n.label }}</span></NuxtLink>
+            <button type="button" class="allpin" :class="{ on: pinnedPaths.includes(n.to) }" :disabled="!pinnedPaths.includes(n.to) && pinnedPaths.length >= RAIL_MAX" :aria-pressed="pinnedPaths.includes(n.to)" :aria-label="pinnedPaths.includes(n.to) ? $t('nav.unpin') : $t('nav.pin')" :title="pinnedPaths.includes(n.to) ? $t('nav.unpin') : $t('nav.pin')" @click="toggleRailPin(n.to)"><Icon name="pin" :size="14" /></button>
+          </div>
+          <p v-if="!allList.length" class="faint small pad">{{ $t('common.nothing') }}</p>
+        </div>
+        <p class="faint small allhint">{{ $t('nav.pinHintRail', { max: RAIL_MAX, n: pinnedPaths.length }) }}</p>
+      </div>
+    </Transition>
     <CommandPalette :nav="nav" />
     <JobsTray />
     <ActionConfirm />
@@ -226,16 +298,21 @@ const upText = computed(() => `${o.value?.cts?.filter((c: any) => c.status === '
 </template>
 
 <style scoped>
-.shell { display: grid; grid-template-columns: 200px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
+.shell { --side-w: 200px; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
 .shell.skinned { display: block; }
 .side {
-  position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; gap: 18px;
+  position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; gap: 18px;
   padding: 22px 12px 16px; border-right: 1px solid var(--line); background: var(--bg);
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 10px; color: var(--text); }
 .brand:hover { text-decoration: none; }
 .logo { font-weight: 700; font-size: 19px; letter-spacing: -.02em; }
-nav { display: flex; flex-direction: column; gap: 2px; }
+nav { display: flex; flex-direction: column; gap: 2px; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+nav::-webkit-scrollbar { display: none; }
+.side-head { display: flex; align-items: center; gap: 2px; }
+.side-head .brand { flex: 1; min-width: 0; }
+.lm, .side-exp { display: none; }
+.brand .dot { flex: none; }
 nav a { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--muted); font-size: 14px; transition: background-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-spring); }
 @media (hover: hover) { nav a:hover { color: var(--text); text-decoration: none; background: var(--panel); } }
 nav a:active { transform: scale(.97); transition-duration: 60ms; }
@@ -271,17 +348,68 @@ main.refreshing { opacity: .55; transition: opacity var(--dur); pointer-events: 
 .banner.bad { background: var(--bad-soft); color: var(--bad); }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
 
-@media (max-width: 900px) and (min-width: 641px) {
-  .shell { grid-template-columns: 64px minmax(0, 1fr); }
-  .side { padding: 18px 8px; align-items: center; }
-  .brand { padding: 0; flex-direction: column; gap: 6px; }
-  .logo { font-size: 15px; }
-  nav a { justify-content: center; padding: 10px; }
-  .l, .foot { display: none; }
-  .find { justify-content: center; padding: 9px; margin: 0; }
-  .side-jobs :deep(.jt) { padding: 6px 8px; }
-  .badge { position: absolute; top: 3px; right: 3px; padding: 0 4px; font-size: 9px; line-height: 13px; }
-  .cmark { position: absolute; top: 6px; right: 6px; }
+/* desktop sidebar modes (see sideMode in the script). Phones (≤640px) never show these */
+.side-peek, .side-ctl { display: none; }
+@media (min-width: 641px) {
+  .side-ctl { display: flex; gap: 0; flex: none; }
+  .side-btn {
+    display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent;
+    background: none; color: var(--faint); cursor: pointer; transition: color var(--dur-fast), background-color var(--dur-fast);
+  }
+  @media (hover: hover) { .side-btn:hover { color: var(--text); background: var(--panel); } }
+  .side-btn:active { transform: scale(.96); }
+  .shell.side-hidden { --side-w: 0px; grid-template-columns: minmax(0, 1fr); }
+  .shell.side-hidden .side { display: none; }
+  .shell.side-hidden .side-peek { display: block; position: fixed; z-index: 40; left: 0; top: 50%; width: 16px; height: 72px; margin-top: -36px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .side-peek::after { content: ''; position: absolute; left: 3px; top: 50%; width: 4px; height: 36px; margin-top: -18px; border-radius: 2px; background: var(--line-2); transition: background-color var(--dur-fast); }
+  @media (hover: hover) { .side-peek:hover::after { background: var(--muted); } }
+  .shell.side-rail { --side-w: 64px; grid-template-columns: var(--side-w) minmax(0, 1fr); }
+  .shell.side-rail .side { padding: 16px 0 12px; align-items: center; gap: 12px; }
+  .shell.side-rail .side-head { justify-content: center; }
+  .shell.side-rail .brand { position: relative; padding: 0; flex: none; }
+  .shell.side-rail .lw, .shell.side-rail .foot, .shell.side-rail .side-ctl, .shell.side-rail .l { display: none; }
+  .shell.side-rail .lm { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); font-weight: 700; font-size: 17px; letter-spacing: 0; }
+  .shell.side-rail .brand .dot { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; box-shadow: 0 0 0 2px var(--bg); }
+  .shell.side-rail .find { width: 40px; height: 40px; padding: 0; margin: 0; justify-content: center; border-color: transparent; background: none; }
+  @media (hover: hover) { .shell.side-rail .find:hover { background: var(--panel); border-color: transparent; } }
+  .shell.side-rail nav { align-items: center; gap: 4px; }
+  .shell.side-rail nav a { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .shell.side-rail nav a .i { transition: transform var(--dur) var(--ease-out); }
+  @media (hover: hover) { .shell.side-rail nav a:hover .i { transform: scale(1.15); } }
+  .shell.side-rail nav a:hover::after, .shell.side-rail nav a:focus-visible::after {
+    content: attr(data-label); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+    padding: 5px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--text);
+    font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 80; box-shadow: 0 6px 18px rgb(0 0 0 / .35);
+  }
+  .shell.side-rail .side { overflow: visible; }
+  .shell.side-rail nav { overflow: visible; }
+  .side-all { display: none; }
+  .shell.side-rail .side-all { display: grid; }
+  .side-all.on { color: var(--accent); background: var(--panel-2); }
+  .allscrim { position: fixed; inset: 0; z-index: 85; background: transparent; }
+  .allpop {
+    position: fixed; z-index: 90; left: 72px; top: 16px; width: 280px; max-height: calc(100dvh - 32px);
+    display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel); border: 1px solid var(--line-2);
+    border-radius: var(--radius); box-shadow: 0 12px 32px rgb(0 0 0 / .4);
+  }
+  .allq { width: 100%; }
+  .allgrid { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  .allrow { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+  .allrow.on { background: var(--panel-2); }
+  .allrow:hover { background: var(--panel-2); }
+  .allgo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px; color: var(--text); font-size: 14px; }
+  .allgo:hover { text-decoration: none; }
+  .allpin { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--faint); cursor: pointer; }
+  .allpin.on { color: var(--accent); }
+  .allpin:disabled { opacity: .35; cursor: default; }
+  .allhint { margin: 0; padding: 0 4px; }
+  .allpop-enter-active, .allpop-leave-active { transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+  .allpop-enter-from, .allpop-leave-to { opacity: 0; transform: translateX(-6px); }
+  .shell.side-rail .side-jobs :deep(.jt) { padding: 6px 8px; }
+  .side .side-exp { display: none; }
+  .shell.side-rail .side-exp { display: grid; margin-top: auto; }
+  .shell.side-rail .badge { position: absolute; top: 3px; right: 3px; padding: 0 4px; font-size: 9px; line-height: 13px; }
+  .shell.side-rail .cmark { position: absolute; top: 6px; right: 6px; }
 }
 
 .tabs, .scrim, .tab-peek { display: none; }

@@ -118,3 +118,9 @@ export const chatCtxFor = (event: any, ctx: any): string | undefined => {
   const a = allAddons().find(x => x.id === ctx.split(':')[0])
   return a && atLeast(roleOf(event), addonRoles(a.roles).view) ? ctx : undefined
 }
+
+// what an add-on adds to every Claude chat turn's system prompt (the chat add-on's remembered facts): registered by
+// the add-on's server plugin, so /api/claude (core) doesn't import an add-on util and works without the add-on
+const chatMemoryFns: (() => string)[] = []
+export const addChatMemory = (fn: () => string) => { chatMemoryFns.push(fn) }
+export const chatMemory = (): string => chatMemoryFns.map((fn) => { try { return fn() || '' } catch { return '' } }).filter(Boolean).join('\n\n')

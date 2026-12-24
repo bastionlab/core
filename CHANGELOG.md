@@ -4,6 +4,31 @@ What changed in each core release (add-ons keep their own). Newest first.
 
 ## Unreleased
 
+### Fixes
+- Chat: the auto model choice sticks within a chat (short follow-ups like "go" no longer drop to Haiku and lose the cache), Auto takes the recommended option instead of stopping to ask, and background subagents get up to 2 h instead of being killed after 10 min.
+- Chat turns start about 11k tokens lighter (no claude.ai MCP, no video plugins, no coding-session memory, fewer tools), and the system prompt is re-sent every turn so mode and rule changes reach existing chats.
+- Chat: Retry branches from the previous answer instead of asking twice, a message sent while Claude answers is queued, long chats (150k+) offer "summarise and continue", the stall nudge stays quiet while subagents run, and a push arrives when the Claude login expires.
+- Hunter strip shows each portal's state (working / failing / paused) and why, and "paused" instead of a false red "stalled" when no search is on.
+- Local AI keeps working when the Cost proxy is down or removed, and Cost books each caller under its own job.
+- Notifications: new Briefing topic (the daily briefing push never had one, so it never arrived); new topics switch on once for existing devices.
+- Switched-off add-ons stop completely (agent modules, background loops and API routes), and one broken add-on no longer stops the agent.
+- Much lower server load: the frame polls a light `/api/status`, the overview's slow parts are cached, and container probes use lxc-attach instead of pct exec (one overview refresh 52 s → 12 s CPU, idle agent 13 % → 3 %).
+- Old app chunks are pruned on each update (144 MB → 7 MB).
+- Backups: add-on `backup:` entries can `exclude:` paths; Mail, Study, Reels, Retro saves and game-server world backups are now included.
+- Claude Code profile for headless runs and the Dev picker comes from config.json `claude.profile` / `claude.profiles`.
+- Host alerts and Discord messages are in English; deploy.sh no longer puts tokens on a command line.
+- Icons: puzzle, layout-dashboard, list-ordered, pickaxe, paw-print, factory.
+- New `agent/dash-live-wait` to wait for a live rebuild.
+- Read-only chat: `date -s`, `hostname X`, `mount -o remount`, `tree -o`, `xxd -r`, `iconv -o` and `sensors -s` are no longer let through as read-only.
+- Local AI: after a reboot, jobs no longer pick an embedding model (bge-m3) and fail with 400.
+- Background workers run only in the main app, not twice (the standby copy ran them too).
+- Google: the sign-in redirect comes from config.json, and Settings shows an expired Google login as broken instead of "connected".
+- Add-ons: publishing a new add-on no longer nests its folder inside itself; the hourly update compares with the marketplace, not a stale checkout, so it pulls again.
+- Setup page is translatable (fixes the core CI i18n check).
+- Panels are static by default: only long or optional sections fold (Secrets, Backup, Notifications, Discord, Ports, Tailnet). Main content no longer has a chevron.
+- Desktop sidebar can collapse to icons or hide completely (a button at the top-left brings it back). Screens up to 1100px start collapsed; the choice is kept per device.
+- Settings: Claude login and Remote access moved from Secrets to the Connections tab, and are searchable.
+
 ## 0.1.7 (2026-11-29)
 
 ### Fixes

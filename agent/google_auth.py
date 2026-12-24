@@ -5,10 +5,11 @@ Calendar (and later Mail) ask access_token(email) for a fresh bearer; nothing el
 import base64, json, secrets as _rand, threading, time, urllib.error, urllib.parse, urllib.request
 
 import dash_sdk
+from config import DASH_URL
 from settings import SECRETS, _read, _write, secret
 
 AID = "google"
-REDIRECT = "https://dash.tail4219a6.ts.net/api/auth/google/callback"
+REDIRECT = f"{DASH_URL}/api/auth/google/callback"
 SCOPE = "openid email https://www.googleapis.com/auth/calendar https://mail.google.com/"
 _LOCK = threading.Lock()
 _STATES: dict[str, float] = {}  # state -> expiry
@@ -108,8 +109,16 @@ def accounts():
     for k, v in _read(SECRETS, AID).items():
         if k.startswith("refresh:"):
             email = k[8:]
-            ok = bool(v.get("value"))
-            out.append({"email": email, "ok": ok, "detail": "connected" if ok else "reconnect"})
+            ok, detail = bool(v.get("value")), "connected"
+            if not ok:
+                detail = "reconnect"
+            else:
+                # a stored token isn't a working one: Google expired it on 2026-12-09 and this still said "connected"
+                try:
+                    access_token(email)
+                except Exception as e:  # noqa: BLE001
+                    ok, detail = False, str(e)[:160]
+            out.append({"email": email, "ok": ok, "detail": detail})
     return out
 
 

@@ -188,6 +188,10 @@ def main():
                 r = subprocess.run(["git", "merge", "--ff-only", "-q", "FETCH_HEAD"], cwd=ag.ADDONS, capture_output=True, text=True)
             if r.returncode:
                 if moved:
+                    # the checkout above may have laid the folder down again: moving into it nested the owner's copy
+                    # inside it (alertwatch/alertwatch, briefing/briefing, calendar/calendar, mail/mail)
+                    if here.exists():
+                        shutil.rmtree(here)
                     shutil.move(str(moved), here)
                 say(f"could not fast-forward addons/ ({r.stderr.strip()[:200]}); run git pull there")
             else:

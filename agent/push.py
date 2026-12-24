@@ -24,7 +24,10 @@ STATE = Path("/var/lib/dash/push.json")
 # topic → (label, page a tap opens). Discord channel = the topic, except backups (posted to #alerts)
 TOPICS = {"alerts": ("Alerts", "/metrics"), "backups": ("Backups", "/metrics#backups"), "deals": ("Deals", "/deals"),
           "wohnungen": ("Flats", "/wohnungen"), "jobs": ("Jobs", "/jobs"), "money": ("Money", "/money"),
-          "chat": ("Chat", "/chat"), "media": ("Media", "/media?s=discover")}
+          "chat": ("Chat", "/chat"), "media": ("Media", "/media?s=discover"), "briefing": ("Briefing", "/briefing")}
+# topics every device had before "known" was tracked; a topic added later is switched on once for each device (the
+# Briefing push never reached anyone: the topic didn't exist, so notify("briefing") returned False)
+_FIRST = ("alerts", "backups", "deals", "wohnungen", "jobs", "money", "chat", "media")
 ROUTES = ("discord", "push", "both")
 _lock = threading.Lock()
 
@@ -70,6 +73,12 @@ def load():
         s = {}
     s.setdefault("subs", [])
     s.setdefault("routes", {})
+    for d in s["subs"]:
+        known = d.setdefault("known", list(_FIRST))
+        for t in TOPICS:
+            if t not in known:
+                known.append(t)
+                d.setdefault("topics", []).append(t)
     return s
 
 

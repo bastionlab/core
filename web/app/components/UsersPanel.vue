@@ -44,7 +44,7 @@ const { armed, arm } = useArm()
 </script>
 
 <template>
-  <Panel id="users" :title="$t('users.title')" :sub="d ? $t('users.sub', { n: d.users.length }) : ''" fold="phone">
+  <Panel id="users" :title="$t('users.title')" :sub="d ? $t('users.sub', { n: d.users.length }) : ''">
     <Skeleton v-if="!d" kind="rows" :n="3" />
     <template v-else>
       <p v-if="!d.users.length" class="small muted">{{ $t('users.first') }}</p>
@@ -85,10 +85,13 @@ const { armed, arm } = useArm()
       </template>
 
       <h3 class="sub-h">{{ $t('users.reach') }}</h3>
-      <label class="tog small">
-        <input type="checkbox" :checked="d.guests" :disabled="busy" @change="op({ op: 'guests', on: ($event.target as HTMLInputElement).checked })">
+      <div class="tog small">
+        <div class="seg">
+          <button type="button" :class="{ on: d.guests }" :disabled="busy" @click="!d.guests && op({ op: 'guests', on: true })">{{ $t('settings.on') }}</button>
+          <button type="button" :class="{ on: !d.guests }" :disabled="busy" @click="d.guests && op({ op: 'guests', on: false })">{{ $t('settings.off') }}</button>
+        </div>
         {{ $t('users.guests') }}
-      </label>
+      </div>
       <p class="faint small">{{ $t('users.guestsHint') }}</p>
     </template>
     <div v-if="err" class="errbox small">{{ err }}</div>
@@ -102,6 +105,7 @@ const { armed, arm } = useArm()
 .row select { width: auto; }
 .sub-h { font-size: 13px; color: var(--muted); font-weight: 600; margin: 16px 0 6px; }
 .seg { margin-bottom: 6px; }
+.tog .seg { margin-bottom: 0; }
 .col { display: flex; flex-direction: column; gap: 8px; }
 .btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .key { overflow-wrap: anywhere; background: var(--panel-2); padding: 6px 8px; border-radius: var(--radius-sm); }

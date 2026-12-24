@@ -3,8 +3,8 @@ import importlib.machinery, importlib.util, json, os, re, secrets, shlex, signal
 
 import backup, release
 from config import DASHBOARD, NAME, ct
-from core import FAN, JOBS, JOBS_LOCK, cached, invalidate, sh
-from metrics import backup_busy, cts, pools, scheduled_shutdown, snapshot_units, unit
+from core import FAN, JOBS, JOBS_LOCK, cached, ct_sh, invalidate, sh
+from metrics import backup_busy, cts, cts_now, pools, scheduled_shutdown, snapshot_units, unit
 
 
 # Every action the dashboard (and through it the AI) may run: the host's own here, an add-on's in its agent module
@@ -26,7 +26,7 @@ SERVICES = {k: v for k, v in SERVICES.items() if v[0]}  # a CT this box doesn't 
 
 @cached(30)
 def service_uptime():
-    """state, start time and restart count of every SERVICES entry — one pct exec per container"""
+    """state, start time and restart count of every SERVICES entry — one lxc-attach per container"""
     running = {c["vmid"] for c in cts() if c["status"] == "running"}
     by_ct = {}
     for name, (vmid, kind, ref) in _services().items():
@@ -41,7 +41,7 @@ def service_uptime():
             f"echo \"{n}|$(docker inspect -f '{{{{.State.Status}}}}|{{{{.State.StartedAt}}}}|{{{{.RestartCount}}}}' {r} 2>/dev/null || echo 'missing||')\""
             for n, k, r in items)
         out = []
-        for line in sh(*_pct(vmid, "sh", "-c", script), timeout=15).splitlines():
+        for line in ct_sh(vmid, "sh", "-c", script, timeout=15).splitlines():
             n, state, since, restarts = (line.split("|") + ["", "", ""])[:4]
             t = None
             if since:
@@ -60,7 +60,7 @@ def _ct(args, key="vmid", running=None):
         vmid = int(args[key])
     except (KeyError, TypeError, ValueError):
         raise ValueError("vmid must be a container id")
-    c = next((c for c in cts() if c["vmid"] == vmid), None)
+    c = next((c for c in cts_now() if c["vmid"] == vmid), None)  # its state right now, not the 5 s cache
     if not c:
         raise ValueError(f"no container {vmid}")
     if running is True and c["status"] != "running":
@@ -433,7 +433,8 @@ def _run_job(job, argv, timeout):
             killer.cancel()
         job["done"] = int(time.time())
         import dash_sdk
-        invalidate("updates", "ct_ports", "overview", "service_uptime", *dash_sdk.JOB_STALE)
+        invalidate("updates", "ct_ports", "overview", "service_uptime", "cts", "backups_cached", "backup_busy_cached",
+                   *dash_sdk.JOB_STALE)
 
 
 def start_action(name, args):

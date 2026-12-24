@@ -4,7 +4,7 @@ from collections import deque
 from pathlib import Path
 
 from config import NAME, NODE, STORAGE
-from core import FAN, JOBS, JOBS_LOCK, TSKEY, TSKEY_DAYS, cached, js, sh
+from core import FAN, JOBS, JOBS_LOCK, TSKEY, TSKEY_DAYS, cached, ct_sh, js, sh
 
 
 # --- network throughput -----------------------------------------------------
@@ -99,9 +99,28 @@ def cpu_percent():
     return round(100 * (1 - (idle - prev[0]) / (total - prev[1])), 1)
 
 
+@cached(3600)
+def _host_static():
+    """what does not change while the box runs: CPU model + count, pve-manager version (`pveversion` = the same
+    string `pvesh get /nodes/<n>/status` reports, without its API round trip)"""
+    model = next((l.split(":", 1)[1].strip() for l in Path("/proc/cpuinfo").read_text().splitlines()
+                  if l.startswith("model name")), None)
+    return {"cpus": os.cpu_count(), "cpuModel": model, "pveVersion": (sh("pveversion").split() or [None])[0]}
+
+
+def _meminfo():
+    kv = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        k, _, v = line.partition(":")
+        if v.strip().split()[0:1]:
+            kv[k] = int(v.split()[0]) * 1024
+    return kv
+
+
 def host():
-    st = js("pvesh", "get", f"/nodes/{NODE}/status", "--output-format", "json", default={})
-    mem = st.get("memory", {})
+    # straight from /proc: `pvesh get /nodes/<n>/status` reads the same files but costs ~1 s CPU per call
+    st = _host_static()
+    m = _meminfo()
     sensors = js("sensors", "-j", default={}) or {}
     temps = {}
     for chip, label, key in (("coretemp-isa-0000", "Package id 0", "cpu"), ("nvme-pci-0200", "Composite", "nvme")):
@@ -112,13 +131,13 @@ def host():
     return {
         "name": NAME,
         "cpu": cpu_percent(),
-        "cpus": st.get("cpuinfo", {}).get("cpus"),
-        "cpuModel": st.get("cpuinfo", {}).get("model"),
-        "load": [float(x) for x in st.get("loadavg", [])],
-        "uptime": st.get("uptime"),
-        "mem": {"used": mem.get("total", 0) - mem.get("available", 0), "total": mem.get("total")},
+        "cpus": st["cpus"],
+        "cpuModel": st["cpuModel"],
+        "load": [round(x, 2) for x in os.getloadavg()],
+        "uptime": int(float(Path("/proc/uptime").read_text().split()[0])),
+        "mem": {"used": m.get("MemTotal", 0) - m.get("MemAvailable", 0), "total": m.get("MemTotal")},
         "temps": temps,
-        "pveVersion": st.get("pveversion"),
+        "pveVersion": st["pveVersion"],
         "kernel": os.uname().release,
         "shutdown": scheduled_shutdown(),
     }
@@ -239,6 +258,13 @@ def _snap_unit(prefix):
     return {**unit(u), "installed": True}
 
 
+@cached(120, stale=600)
+def backups_cached():
+    """backups() for the overview: vzdump runs nightly, so two minutes is fresh enough; an action that finishes
+    drops it (actions._run_job), a refresh runs in the background"""
+    return backups(cts())
+
+
 def backups(cts):
     content = js("pvesh", "get", f"/nodes/{NODE}/storage/vzdump/content", "--output-format", "json", default=[]) or []
     per = {}
@@ -262,7 +288,7 @@ def backups(cts):
                     for t in tasks],
         "vzdumpJobs": [{"schedule": j.get("schedule"), "enabled": j.get("enabled", 1), "storage": j.get("storage"),
                         "all": j.get("all")} for j in jobs],
-        "busy": backup_busy(),
+        "busy": backup_busy_cached(),
         "sanoid": {**_snap_unit("sanoid"),
                    "datasets": [{"name": k, **v} for k, v in sorted(snaps.items()) if k.split("/")[0] in src]},
         "syncoid": {**_snap_unit("syncoid"),
@@ -326,7 +352,14 @@ def smart():
 
 
 # --- containers ---------------------------------------------------------------
+@cached(10, stale=30)
 def cts():
+    """every guest (pvesh /cluster/resources, ~1 s CPU per call): shared by the overview, samplers and add-ons.
+    Actions that check a CT's state right before they run use cts_now()"""
+    return cts_now()
+
+
+def cts_now():
     res = js("pvesh", "get", "/cluster/resources", "--type", "vm", "--output-format", "json", default=[]) or []
     out = []
     for r in sorted(res, key=lambda r: r["vmid"]):
@@ -376,11 +409,20 @@ def parse_serve(data, host):
     return out
 
 
-@cached(30)
+_SEP = "--bastion-serve--"
+
+
+@cached(60, stale=300)
 def ct_ports(vmid):
-    ss = sh("pct", "exec", str(vmid), "--", "ss", "-tlnpH", timeout=10)
-    serve = js("pct", "exec", str(vmid), "--", "sh", "-c", "command -v tailscale >/dev/null && tailscale serve status --json",
-               timeout=10, default=None)
+    """listening sockets + tailscale serve of one CT, in one lxc-attach (it was two `pct exec`, ~1.5 s CPU per CT)"""
+    out = ct_sh(vmid, "sh", "-c", f"ss -tlnpH; echo {_SEP}; command -v tailscale >/dev/null && tailscale serve status --json",
+                timeout=10)
+    ss, _, serve = out.partition(_SEP)
+    try:
+        import json
+        serve = json.loads(serve) if serve.strip() else None
+    except ValueError:
+        serve = None
     return {"listen": parse_ss(ss), "serve": parse_serve(serve, vmid)}
 
 
@@ -395,7 +437,7 @@ def ports(ctlist):
 @cached(3600)
 def updates(vmid=None):
     cmd = ["apt", "list", "--upgradable"]
-    out = sh(*cmd) if vmid is None else sh("pct", "exec", str(vmid), "--", *cmd, timeout=30)
+    out = sh(*cmd) if vmid is None else ct_sh(vmid, *cmd, timeout=30)
     pkgs = [l.split("/", 1)[0] for l in out.splitlines() if "/" in l and "upgradable" in l]
     return {"count": len(pkgs), "packages": pkgs[:30], "checked": int(time.time())}
 
@@ -423,6 +465,11 @@ def tailnet():
         created = TSKEY.stat().st_mtime
         key = {"created": int(created), "expires": int(created + TSKEY_DAYS * 86400)}
     return {"tailnet": st.get("MagicDNSSuffix"), "nodes": nodes, "authKey": key}
+
+
+@cached(15, stale=60)
+def backup_busy_cached():
+    return backup_busy()
 
 
 def backup_busy():

@@ -5,6 +5,7 @@
  */
 const props = defineProps<{ list: any[] | undefined }>()
 const emit = defineEmits<{ changed: [] }>()
+const { t } = useI18n()
 
 const tone = (r: any) => (!r.set ? 'bad' : r.old ? 'warn' : 'ok')
 const old = computed(() => (props.list ?? []).filter(r => !r.set || r.old).length)
@@ -20,8 +21,8 @@ const pinBusy = ref(false)
 const pinDone = ref(false)
 async function savePin() {
   pinErr.value = ''
-  if (pin.a !== pin.b) { pinErr.value = 'New PINs differ'; return }
-  if (!/^[0-9]{4,12}$/.test(pin.a)) { pinErr.value = '4-12 digits'; return }
+  if (pin.a !== pin.b) { pinErr.value = t('secrets.pinDiffer'); return }
+  if (!/^[0-9]{4,12}$/.test(pin.a)) { pinErr.value = t('secrets.pinDigits'); return }
   pinBusy.value = true
   try {
     await $fetch('/api/settings/pin', { method: 'POST', body: { current: pin.current, new: pin.a } })
@@ -56,7 +57,7 @@ onBeforeUnmount(() => clearTimeout(armTimer))
 </script>
 
 <template>
-  <Panel id="secrets" title="Secrets" :sub="!list ? '' : old ? `${old} need you` : `${list.length} keys`" fold="phone">
+  <Panel id="secrets" :title="$t('secrets.title')" :sub="!list ? '' : old ? $t('secrets.subNeed', { n: old }) : $t('secrets.subKeys', { n: list.length })" fold="phone">
     <Skeleton v-if="!list" kind="rows" :n="4" />
     <div v-for="r in list ?? []" :key="r.where + r.name" class="row">
       <span class="dot" :class="tone(r)" />
@@ -65,45 +66,34 @@ onBeforeUnmount(() => clearTimeout(armTimer))
         <span class="faint small">{{ r.used_by }}</span>
         <span class="faint small mono where">{{ r.where }}</span>
       </div>
-      <span class="small" :class="tone(r) === 'ok' ? 'muted' : tone(r)">{{ r.set ? (r.updated ? ago(r.updated) : 'set') : 'not set' }}</span>
+      <span class="small" :class="tone(r) === 'ok' ? 'muted' : tone(r)">{{ r.set ? (r.updated ? ago(r.updated) : $t('settings.set')) : $t('settings.notSet') }}</span>
       <div class="act">
-        <button v-if="r.rotate === 'pin'" type="button" class="btn sm" @click="pinOpen = !pinOpen; pinErr = ''">Change</button>
-        <a v-else-if="link(r)" class="lnk small" :href="link(r)">Open</a>
+        <button v-if="r.rotate === 'pin'" type="button" class="btn sm" @click="pinOpen = !pinOpen; pinErr = ''">{{ $t('common.change') }}</button>
+        <a v-else-if="link(r)" class="lnk small" :href="link(r)">{{ $t('settings.open') }}</a>
       </div>
       <form v-if="r.rotate === 'pin' && pinOpen" class="pin" @submit.prevent="savePin">
-        <input v-model="pin.current" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Current PIN">
-        <input v-model="pin.a" type="password" inputmode="numeric" autocomplete="new-password" placeholder="New PIN">
-        <input v-model="pin.b" type="password" inputmode="numeric" autocomplete="new-password" placeholder="New PIN again">
+        <input v-model="pin.current" type="password" inputmode="numeric" autocomplete="current-password" :placeholder="$t('secrets.pinCurrent')">
+        <input v-model="pin.a" type="password" inputmode="numeric" autocomplete="new-password" :placeholder="$t('secrets.pinNew')">
+        <input v-model="pin.b" type="password" inputmode="numeric" autocomplete="new-password" :placeholder="$t('secrets.pinAgain')">
         <div class="btns">
-          <button type="submit" class="btn primary sm" :disabled="pinBusy || !pin.current || !pin.a || !pin.b">Save</button>
-          <button type="button" class="btn ghost sm" @click="pinOpen = false">Cancel</button>
-          <span class="faint small">Logs out every browser.</span>
+          <button type="submit" class="btn primary sm" :disabled="pinBusy || !pin.current || !pin.a || !pin.b">{{ $t('common.save') }}</button>
+          <button type="button" class="btn ghost sm" @click="pinOpen = false">{{ $t('common.cancel') }}</button>
+          <span class="faint small">{{ $t('secrets.logsOut') }}</span>
         </div>
         <div v-if="pinErr" class="errbox small">{{ pinErr }}</div>
       </form>
-      <div v-if="r.rotate === 'pin' && pinDone" class="pin ok small">PIN changed. Reloading…</div>
-    </div>
-
-    <div id="remote-access" class="rot">
-      <h3 class="grp">Remote access</h3>
-      <VpnPanel />
-      <NuxtLink class="lnk small" to="/setup">Run setup again</NuxtLink>
-    </div>
-
-    <div id="claude-login" class="rot">
-      <h3 class="grp">Claude login</h3>
-      <ClaudeLogin @done="emit('changed')" />
+      <div v-if="r.rotate === 'pin' && pinDone" class="pin ok small">{{ $t('secrets.pinDone') }}</div>
     </div>
 
     <div class="rot">
       <div v-if="pending" class="confirm">
         <p class="small">{{ pending }}</p>
         <div class="btns">
-          <button type="button" class="btn primary sm" :disabled="!armed" @click="apply">Run</button>
-          <button type="button" class="btn ghost sm" @click="pending = ''">Cancel</button>
+          <button type="button" class="btn primary sm" :disabled="!armed" @click="apply">{{ $t('common.run') }}</button>
+          <button type="button" class="btn ghost sm" @click="pending = ''">{{ $t('common.cancel') }}</button>
         </div>
       </div>
-      <button v-else type="button" class="btn sm" @click="review">Rotate internal tokens</button>
+      <button v-else type="button" class="btn sm" @click="review">{{ $t('secrets.rotate') }}</button>
       <div v-if="rotErr" class="errbox small">{{ rotErr }}</div>
       <JobList :jobs="jobs" @dismiss="dismiss" />
     </div>

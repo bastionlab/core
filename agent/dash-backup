@@ -11,7 +11,8 @@
 
 What is in one: /etc/dash (config.json, settings, backup.json), /var/lib/dash in the dashboard CT (notes, chats,
 add-on state; SQLite copied with VACUUM INTO so a live database is consistent), each add-on's `backup:` paths
-from its addon.yaml (`- { ct: <cts key>, path: /var/lib/x }` or `- { path: /host/path }`), and — encrypted with
+from its addon.yaml (`- { ct: <cts key>, path: /var/lib/x }` or `- { path: /host/path }`, optional
+`exclude: [work, "courses/*/files"]` = paths under it to leave out: renders, re-downloadable files, tokens), and — encrypted with
 the owner's passphrase (/etc/dash/backup.key, never in a backup itself) — the secrets: agent token, LAN key, PIN
 hash, Deals/Money tokens, /etc/dash/secrets, Discord webhooks, the dev-box keys. No passphrase → no secrets.
 Restore never deletes: whatever it replaces is moved aside as <path>.pre-restore-<time> first.
@@ -98,17 +99,22 @@ def addon_items():
             continue
         for b in m.get("backup") or []:
             if isinstance(b, dict) and str(b.get("path", "")).startswith("/") and ".." not in str(b["path"]):
-                out.append({"addon": m.get("id"), "ct": b.get("ct"), "path": str(b["path"]).rstrip("/"), "sqlite": b.get("sqlite", True)})
+                ex = [str(x).strip("/") for x in b.get("exclude") or [] if str(x).strip("/") and ".." not in str(x) and "\n" not in str(x)]
+                out.append({"addon": m.get("id"), "ct": b.get("ct"), "path": str(b["path"]).rstrip("/"), "sqlite": b.get("sqlite", True),
+                            "exclude": ex})
     return out
 
 
-# in a CT: copy <path> to a temp dir with every SQLite file copied by VACUUM INTO (node:sqlite or python3), tar it to stdout
+# in a CT: copy <path> to a temp dir with every SQLite file copied by VACUUM INTO (node:sqlite or python3), tar it to stdout.
+# $2 = newline-separated paths under <path> to leave out (globs; `courses/*/files`)
 CT_TAR = r'''set -e
-P="$1"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+P="$1"; X="${2:-}"; T=$(mktemp -d); XF=$(mktemp); trap 'rm -rf "$T" "$XF"' EXIT
 [ -d "$P" ] || exit 3
 cd "$P"
-tar --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='*.sqlite' -cf - . | tar -C "$T" -xf -
-find . \( -name '*.db' -o -name '*.sqlite' \) -type f | while read -r f; do
+printf '%s\n' "$X" | sed -n 's,^/*\(..*\)$,./\1,p' > "$XF"
+set --; while read -r x; do set -- "$@" -path "$x" -prune -o; done < "$XF"
+tar --exclude-from="$XF" --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='*.sqlite' -cf - . | tar -C "$T" -xf -
+find . "$@" \( -name '*.db' -o -name '*.sqlite' \) -type f -print | while read -r f; do
   if command -v node >/dev/null; then
     node --no-warnings -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(process.argv[1],{readOnly:true}).exec("VACUUM INTO \x27"+process.argv[2].replace(/\x27/g,"\x27\x27")+"\x27")' "$f" "$T/$f" 2>/dev/null && continue
   fi
@@ -117,14 +123,14 @@ find . \( -name '*.db' -o -name '*.sqlite' \) -type f | while read -r f; do
   fi
   cp -a "$f" "$T/$f"; for x in wal shm; do [ -f "$f-$x" ] && cp -a "$f-$x" "$T/$f-$x"; done
 done
-find . \( -name '*.db' -o -name '*.sqlite' \) -type f | while read -r f; do chown --reference="$f" "$T/$f" 2>/dev/null || true; done
+find . "$@" \( -name '*.db' -o -name '*.sqlite' \) -type f -print | while read -r f; do chown --reference="$f" "$T/$f" 2>/dev/null || true; done
 tar -C "$T" -czf - .
 '''
 
 
-def ct_tar(vmid, path, out: Path):
+def ct_tar(vmid, path, out: Path, exclude=()):
     with out.open("wb") as f:
-        r = subprocess.run(["pct", "exec", str(vmid), "--", "sh", "-c", CT_TAR, "sh", path], stdout=f, stderr=subprocess.PIPE, timeout=1800, env=ENV)
+        r = subprocess.run(["pct", "exec", str(vmid), "--", "sh", "-c", CT_TAR, "sh", path, "\n".join(exclude)], stdout=f, stderr=subprocess.PIPE, timeout=1800, env=ENV)
     if r.returncode == 3:
         return False
     if r.returncode:
@@ -132,11 +138,11 @@ def ct_tar(vmid, path, out: Path):
     return True
 
 
-def host_tar(path, out: Path):
+def host_tar(path, out: Path, exclude=()):
     if not Path(path).is_dir():
         return False
     with out.open("wb") as f:
-        subprocess.run(["sh", "-c", CT_TAR, "sh", path], stdout=f, check=True, timeout=1800, env=ENV)
+        subprocess.run(["sh", "-c", CT_TAR, "sh", path, "\n".join(exclude)], stdout=f, check=True, timeout=1800, env=ENV)
     return True
 
 
@@ -175,7 +181,7 @@ def create(scheduled=False):
                     continue
                 tf.add(f, arcname=f.name)
         items.append({"id": "etc", "kind": "host", "path": str(ETC), "what": "config.json, settings, backup schedule", "size": etc.stat().st_size})
-        targets = [{"addon": None, "ct": "dash", "path": "/var/lib/dash", "what": "notes, chats, add-on state"}] + addon_items()
+        targets = [{"addon": None, "ct": "dash", "path": "/var/lib/dash", "what": "notes, chats, add-on state", "exclude": ["old-*"]}] + addon_items()
         for i, it in enumerate(targets):
             iid = f"{it['addon'] or 'core'}-{i}"
             out = t / "items" / f"{iid}.tar.gz"
@@ -185,9 +191,9 @@ def create(scheduled=False):
                 if not vmid or not running(vmid):
                     skipped.append(f"{label} (CT {'not running' if vmid else 'unknown'})")
                     continue
-                ok = ct_tar(vmid, it["path"], out)
+                ok = ct_tar(vmid, it["path"], out, it.get("exclude") or ())
             else:
-                ok = host_tar(it["path"], out)
+                ok = host_tar(it["path"], out, it.get("exclude") or ())
             if not ok:
                 skipped.append(f"{label} (missing)")
                 continue

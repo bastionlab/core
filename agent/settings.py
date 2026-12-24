@@ -43,7 +43,8 @@ def _fields(m):
             t = "secret"
         fields.append({"key": s["key"], "label": str(s.get("label") or s["key"]), "type": t if t in TYPES else "text",
                        "help": s.get("help"), "options": s.get("options"), "default": s.get("default"),
-                       "min": s.get("min"), "max": s.get("max")})
+                       "min": s.get("min"), "max": s.get("max"),
+                       "group": str(s["group"]) if s.get("group") else None})
     return fields
 
 

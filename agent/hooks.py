@@ -72,7 +72,7 @@ def set_hook(channel, url):
         try:
             names[channel] = _req(url).get("name")
         except (urllib.error.URLError, ValueError) as e:
-            raise ValueError(f"Discord kennt diesen Webhook nicht ({e})")
+            raise ValueError(f"Discord does not know this webhook ({e})")
         h[channel] = url
     else:
         h.pop(channel, None)

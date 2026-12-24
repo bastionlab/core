@@ -69,7 +69,7 @@ const signoutAll = () => op({ op: 'signout-all' }, () => toast(t('auth.signoutAl
 </script>
 
 <template>
-  <Panel id="account" :title="$t('auth.acct')" :sub="a?.user ? a.user.name : $t('auth.acctSub')" fold="phone">
+  <Panel id="account" :title="$t('auth.acct')" :sub="a?.user ? a.user.name : $t('auth.acctSub')">
     <Skeleton v-if="!a" kind="lines" :n="3" />
 
     <form v-else-if="!a.accounts" class="col" @submit.prevent="doCreate">

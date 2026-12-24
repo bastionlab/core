@@ -85,11 +85,11 @@ export default defineEventHandler(async (event) => {
   const messages: Msg[] = [
     {
       role: 'system',
-      content: ctxText ? SYSTEM + '\nNever use emoji, emoji in headings or decorative symbols in your answers.\n' + (web ? WEB_HINT : '') + '\n' + ctxText + (body.incognito === true ? '' : memoryPrompt() ? '\n\n' + memoryPrompt() : '') : SYSTEM + SCOPE_HINT[scope] + '\n'
+      content: ctxText ? SYSTEM + '\nNever use emoji, emoji in headings or decorative symbols in your answers.\n' + (web ? WEB_HINT : '') + '\n' + ctxText + (body.incognito === true ? '' : chatMemory() ? '\n\n' + chatMemory() : '') : SYSTEM + SCOPE_HINT[scope] + '\n'
         + 'Never use emoji, emoji in headings or decorative symbols in your answers.\n'
         + (scope === 'metrics' || scope === 'chat' || scope === 'home' ? AI_CATALOG : '')
         + (web ? WEB_HINT : '') + (scope === 'notes' ? '' : ACTION_HINT) + '\nLive data:\n' + context
-        + (body.incognito === true ? '' : memoryPrompt() ? '\n\n' + memoryPrompt() : ''),
+        + (body.incognito === true ? '' : chatMemory() ? '\n\n' + chatMemory() : ''),
     },
     ...history,
     { role: 'user', content: q },

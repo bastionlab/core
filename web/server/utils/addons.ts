@@ -32,7 +32,23 @@ export function setAddon(id: string, on: boolean) {
   mkdirSync(DIR, { recursive: true })
   writeFileSync(`${FILE}.tmp`, JSON.stringify({ off: [...off].sort() }))
   renameSync(`${FILE}.tmp`, FILE)
+  // the agent loads only switched-on add-ons' modules (dash_sdk.load_addons); tell it, it restarts when that set changed
+  const { agentUrl, agentToken } = useRuntimeConfig()
+  upstream('agent', agentUrl, agentToken, '/addons/state', 10_000, { method: 'POST', body: { off: [...off].sort() } }).catch(() => {})
   return [...off]
+}
+
+/**
+ * the switched-off add-on whose API this path is, else null: its routes answer 404 like a removed one would
+ * (pages already redirect via middleware/pages.global.ts). A prefix two add-ons share stays open while either is on.
+ */
+export function offApiOwner(path: string): string | null {
+  const hit = (p: string) => path === p || path.startsWith(p + '/')
+  if (CORE_API.some(([p]) => hit(p))) return null
+  const owners = allAddons().filter(a => (a.api ?? []).some(hit))
+  if (!owners.length) return null
+  const off = new Set(addonsOff())
+  return owners.every(a => off.has(a.id)) ? owners[0]!.id : null
 }
 
 const names = (ids: string[]) => ids.map(i => allAddons().find(a => a.id === i)?.name ?? i).join(', ')

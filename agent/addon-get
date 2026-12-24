@@ -233,19 +233,15 @@ def local_changes():
     Owner's checkout: git status (untracked = new). Elsewhere: the folder hash against the one remembered."""
     out = {}
     if checkout_mode():
-        r = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=ADDONS, capture_output=True,
-                           text=True, timeout=30)
-        for line in r.stdout.splitlines():
-            parts = line[3:].strip().strip('"').split("/")
-            if len(parts) > 1 and ID_RE.match(parts[0]) and (ADDONS / parts[0] / "addon.yaml").exists():
-                tracked = subprocess.run(["git", "ls-files", "--error-unmatch", f"{parts[0]}/addon.yaml"], cwd=ADDONS,
-                                         capture_output=True).returncode == 0
-                out[parts[0]] = "changed" if tracked else "new"
-        ahead = subprocess.run(["git", "diff", "--name-only", "@{u}", "HEAD"], cwd=ADDONS, capture_output=True, text=True, timeout=30)
-        for f in ahead.stdout.split():  # committed here, never pushed
-            a = f.split("/")[0]
-            if "/" in f and ID_RE.match(a) and (ADDONS / a / "addon.yaml").exists():
-                out.setdefault(a, "changed")
+        # against the marketplace (@{u}), not this checkout's HEAD: HEAD was 234 commits behind (2026-12-24), so git
+        # status called every add-on changed, the hourly update pulled nothing and Deploy would publish ~40 of them
+        run = lambda *a: subprocess.run(["git", *a], cwd=ADDONS, capture_output=True, text=True, timeout=30)
+        files = run("diff", "--name-only", "@{u}", "--").stdout.split() + \
+            run("ls-files", "--others", "--exclude-standard").stdout.splitlines()
+        for f in files:
+            a = f.strip('"').split("/")[0]
+            if "/" in f and ID_RE.match(a) and (ADDONS / a / "addon.yaml").exists() and a not in out:
+                out[a] = "changed" if run("cat-file", "-e", f"@{{u}}:{a}/addon.yaml").returncode == 0 else "new"
         return out
     s = _state()
     for aid in installed_dirs():

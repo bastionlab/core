@@ -11,6 +11,7 @@ const myId = ref('')
 const busy = ref(false)
 const err = ref('')
 const { toast } = useToast()
+const { t } = useI18n()
 const { armed, arm } = useArm()
 
 const reg = () => navigator.serviceWorker.getRegistration('/')
@@ -22,7 +23,7 @@ function deviceName() {
   return [os, br].filter(Boolean).join(' · ')
 }
 const post = (body: any) => $fetch<any>('/api/push', { method: 'POST', body })
-const why = (e: any) => e?.data?.statusMessage || e?.statusMessage || e?.message || 'failed'
+const why = (e: any) => e?.data?.statusMessage || e?.statusMessage || e?.message || t('auth.failed')
 
 onMounted(async () => {
   supported.value = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
@@ -39,16 +40,16 @@ async function enable() {
   busy.value = true; err.value = ''
   try {
     perm.value = await Notification.requestPermission()
-    if (perm.value !== 'granted') throw new Error('Notifications are blocked for this site in the browser settings')
+    if (perm.value !== 'granted') throw new Error(t('notif.blocked'))
     const r = await reg()
-    if (!r) throw new Error('No service worker on this address yet — reload the page once')
+    if (!r) throw new Error(t('notif.noSw'))
     const key = b64(data.value.key)
     let sub = await r.pushManager.getSubscription()
     if (sub && !sameKey(sub, key)) { await sub.unsubscribe(); sub = null }
     sub ??= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
     const res = await post({ op: 'subscribe', sub: sub.toJSON(), name: deviceName(), topics: null })
     myId.value = res.id; data.value = res
-    toast('Push is on for this device', { tone: 'ok' })
+    toast(t('notif.pushOn'), { tone: 'ok' })
   } catch (e: any) { err.value = why(e) } finally { busy.value = false }
 }
 function sameKey(sub: PushSubscription, key: Uint8Array) {
@@ -62,7 +63,7 @@ async function disable(id: string) {
   try {
     if (id === myId.value) { await (await (await reg())?.pushManager.getSubscription())?.unsubscribe(); myId.value = '' }
     data.value = await post({ op: 'remove', id })
-  } catch (e) { toast(`Not removed: ${why(e)}`, { tone: 'bad' }) }
+  } catch (e) { toast(t('notif.notRemoved', { msg: why(e) }), { tone: 'bad' }) }
 }
 const me = computed(() => data.value?.devices?.find((d: any) => d.id === myId.value))
 const others = computed(() => (data.value?.devices ?? []).filter((d: any) => d.id !== myId.value))
@@ -73,65 +74,71 @@ async function topic(t: string) {
   if (!d) return
   const before = [...d.topics]
   const next = before.includes(t) ? before.filter((x: string) => x !== t) : [...before, t]
-  const r = await useToast().optimistic(() => (d.topics = next), () => (d.topics = before), () => post({ op: 'topics', id: d.id, topics: next }), 'Topic')
+  const r = await useToast().optimistic(() => (d.topics = next), () => (d.topics = before), () => post({ op: 'topics', id: d.id, topics: next }), t('notif.topic'))
   if (r) data.value = r
 }
 async function route(t: any, r: string) {
   const before = t.route
   if (before === r) return
-  const res = await useToast().optimistic(() => (t.route = r), () => (t.route = before), () => post({ op: 'route', topic: t.key, route: r }), 'Route')
+  const res = await useToast().optimistic(() => (t.route = r), () => (t.route = before), () => post({ op: 'route', topic: t.key, route: r }), t('notif.route'))
   if (res) data.value = res
 }
 async function test() {
   const r = await post({ op: 'test', id: myId.value }).catch(() => null)
-  toast(r?.sent ? 'Test sent — check the notification' : 'Sending failed', { tone: r?.sent ? 'ok' : 'bad' })
+  toast(r?.sent ? t('notif.testOk') : t('notif.testFail'), { tone: r?.sent ? 'ok' : 'bad' })
   refresh()
 }
 const on = computed(() => (data.value?.topics ?? []).filter((t: any) => t.route !== 'discord').length)
 </script>
 
 <template>
-  <Panel id="notifications" title="Notifications" :sub="data ? `${data.devices.length} device${data.devices.length === 1 ? '' : 's'} · ${on} topic${on === 1 ? '' : 's'} push` : ''" fold="phone">
+  <Panel id="notifications" :title="$t('notif.title')" :sub="data ? `${$t(data.devices.length === 1 ? 'notif.deviceOne' : 'notif.deviceMany', { n: data.devices.length })} · ${$t(on === 1 ? 'notif.topicOne' : 'notif.topicMany', { n: on })}` : ''" fold="phone">
     <Skeleton v-if="!data" kind="rows" :n="3" />
     <template v-else>
       <div class="row dev">
-        <b>This device</b>
+        <b>{{ $t('notif.thisDevice') }}</b>
         <template v-if="!supported">
-          <span class="small warn">This browser can't receive push.</span>
+          <span class="small warn">{{ $t('notif.noPush') }}</span>
         </template>
         <template v-else-if="me">
-          <span class="pill ok">on</span>
+          <span class="pill ok">{{ $t('settings.on') }}</span>
           <span class="actions">
-            <button type="button" class="btn sm" @click="test">Send test</button>
-            <button type="button" class="btn sm ghost" :class="{ sure: armed === `rm:${me.id}` }" @click="disable(me.id)">{{ armed === `rm:${me.id}` ? 'Sure?' : 'Turn off' }}</button>
+            <button type="button" class="btn sm" @click="test">{{ $t('notif.sendTest') }}</button>
+            <button type="button" class="btn sm ghost" :class="{ sure: armed === `rm:${me.id}` }" @click="disable(me.id)">{{ armed === `rm:${me.id}` ? $t('common.sure') : $t('notif.turnOff') }}</button>
           </span>
         </template>
         <template v-else>
-          <span v-if="perm === 'denied'" class="small warn">Blocked in the browser's site settings</span>
-          <button type="button" class="btn primary sm actions" :disabled="busy || perm === 'denied'" @click="enable">Enable push</button>
+          <span v-if="perm === 'denied'" class="small warn">{{ $t('notif.blockedSite') }}</span>
+          <button type="button" class="btn primary sm actions" :disabled="busy || perm === 'denied'" @click="enable">{{ $t('notif.enable') }}</button>
         </template>
       </div>
       <p v-if="err" class="errbox small">{{ err }}</p>
-      <div v-if="me" class="chips">
-        <span class="small faint">Gets:</span>
-        <button v-for="t in data.topics" :key="t.key" type="button" class="chip" :class="{ on: me.topics.includes(t.key) }" @click="topic(t.key)">{{ t.label }}</button>
-      </div>
+      <template v-if="me">
+        <h3 class="sub small faint">{{ $t('notif.gets') }}</h3>
+        <div v-for="t in data.topics" :key="t.key" class="row">
+          <span>{{ t.label }}</span>
+          <div class="seg actions">
+            <button type="button" :class="{ on: me.topics.includes(t.key) }" @click="!me.topics.includes(t.key) && topic(t.key)">{{ $t('settings.on') }}</button>
+            <button type="button" :class="{ on: !me.topics.includes(t.key) }" @click="me.topics.includes(t.key) && topic(t.key)">{{ $t('settings.off') }}</button>
+          </div>
+        </div>
+      </template>
 
-      <h3 class="sub small faint">Where each topic goes</h3>
+      <h3 class="sub small faint">{{ $t('notif.where') }}</h3>
       <div v-for="t in data.topics" :key="t.key" class="row">
         <span>{{ t.label }}</span>
         <div class="seg actions">
-          <button v-for="r in ['discord', 'push', 'both']" :key="r" type="button" :class="{ on: t.route === r }" @click="route(t, r)">{{ r === 'discord' ? 'Discord' : r === 'push' ? 'Push' : 'Both' }}</button>
+          <button v-for="r in ['discord', 'push', 'both']" :key="r" type="button" :class="{ on: t.route === r }" @click="route(t, r)">{{ $t(`notif.routes.${r}`) }}</button>
         </div>
       </div>
 
       <template v-if="others.length">
-        <h3 class="sub small faint">Other devices</h3>
+        <h3 class="sub small faint">{{ $t('notif.others') }}</h3>
         <div v-for="d in others" :key="d.id" class="row">
           <span>{{ d.name }}</span>
-          <span v-if="d.failed" class="pill warn">{{ d.failed }} failed</span>
-          <span class="small faint">{{ d.last ? `last ${ago(d.last)}` : `added ${ago(d.added)}` }}</span>
-          <button type="button" class="btn sm ghost actions" :class="{ sure: armed === `rm:${d.id}` }" @click="disable(d.id)">{{ armed === `rm:${d.id}` ? 'Sure?' : 'Remove' }}</button>
+          <span v-if="d.failed" class="pill warn">{{ $t('notif.failed', { n: d.failed }) }}</span>
+          <span class="small faint">{{ d.last ? $t('notif.last', { when: ago(d.last) }) : $t('notif.added', { when: ago(d.added) }) }}</span>
+          <button type="button" class="btn sm ghost actions" :class="{ sure: armed === `rm:${d.id}` }" @click="disable(d.id)">{{ armed === `rm:${d.id}` ? $t('common.sure') : $t('auth.remove') }}</button>
         </div>
       </template>
     </template>
@@ -142,7 +149,6 @@ const on = computed(() => (data.value?.topics ?? []).filter((t: any) => t.route 
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--line); }
 .row.dev { border-top: 0; padding-top: 0; }
 .actions { margin-left: auto; display: flex; gap: 6px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 6px; }
 .sub { margin: 16px 0 4px; font-weight: 500; }
 .errbox { margin: 6px 0; }
 </style>

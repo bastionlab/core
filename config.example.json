@@ -5,6 +5,7 @@
   "owner_logins": ["you@example.com"],
   "lan": { "subnet": "192.168.1.0/24", "host_ip": "192.168.1.50" },
   "ollama_proxy": "",
+  "claude": { "profile": "noven", "profiles": ["noven"] },
   "paths": { "dashboard": "/root/dashboard", "devbox": "/opt/devbox", "backends": "/opt/bastion" },
   "devbox": { "ids": [200, 299], "ips": ["192.168.1.60", "192.168.1.99"] },
   "cts": {

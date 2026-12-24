@@ -191,6 +191,8 @@ const elapsed = (t: Turn) => clock(Math.max(0, Math.round((now.value - (t.at ?? 
 // no sign of life for a while (longer while a command runs): maybe it hangs, offer Stop / a nudge (idea from Odysseus)
 function quiet(t: Turn) {
   if (!t.busy || !t.ct) return 0
+  // a lead waiting on background shells or subagents is silent on purpose: a nudge would stop good work
+  if (running(t) || t.tools?.some(x => !x.done && (x.name === 'Task' || x.name === 'Agent'))) return 0
   const s = Math.round((now.value - (t.last ?? t.at ?? now.value)) / 1000)
   return s >= (t.tools?.some(x => !x.done) || running(t) ? 300 : 120) ? s : 0
 }

@@ -16,7 +16,7 @@ from pathlib import Path
 
 DIR = Path(__file__).resolve().parent.parent
 STATUS = Path("/var/lib/dash-live/status.json")
-SKIP_DIRS = {"node_modules", ".nuxt", ".output", ".git", "__pycache__", ".cache", "dist"}
+SKIP_DIRS = {"node_modules", ".nuxt", ".output", ".git", "__pycache__", ".cache", "dist", ".gradle", "android"}  # android: the Life phone app, built on its own
 SKIP_FILES = {"agent/token", "agent/pin_hash", "agent/lan_key"}
 FULL = {"deploy.sh", "dash.service", "dash-b.service", "lan/Caddyfile", "web/package.json", "web/package-lock.json"}
 CT = json.load(open("/etc/dash/config.json"))["cts"]["dash"]["id"]
@@ -103,7 +103,7 @@ def apply_web():
     # the same sources deploy.sh ships, into a fresh copy next to the live one; the live app is touched only on success
     tar = subprocess.Popen(["tar", "-C", str(DIR), "--exclude=node_modules", "--exclude=.nuxt", "--exclude=.output",
                             "--exclude=__pycache__", "--exclude=.git", "--exclude=addons/*/agent",
-                            "--exclude=addons/*/deploy.sh", "--exclude=addons/.github",
+                            "--exclude=addons/*/deploy.sh", "--exclude=addons/.github", "--exclude=addons/*/android",  # the phone app source + 86 MB gradle build: not part of the web build
                             "--transform", "s,^web/,,;s,^web$,.,", "-cf", "-", "web", "addons", "VERSION"],
                            stdout=subprocess.PIPE)
     rc, out = run(["pct", "exec", str(CT), "--", "sh", "-c",

@@ -1,10 +1,10 @@
 """Bandwidth limits + priorities per CT, with tc/HTB on the physical NIC (upload = nic0 egress, download = nic0 ingress via ifb0).
 State in /etc/dash/shaper.json: {enabled, down, up (Mbit/s total, 0 = no total cap), cts: {<key>: {prio 1 (first) - 7, down, up (Mbit/s cap, 0 = none)}}}.
 LAN traffic (lan.subnet) is never shaped. Re-applied on agent start since tc is lost on reboot."""
-import json, os, re, subprocess
+import json, os, subprocess
 from pathlib import Path
 
-from config import CFG, HOST_IP
+from config import CFG
 
 FILE = Path("/etc/dash/shaper.json")
 BIG = 10000  # Mbit/s: "unlimited"

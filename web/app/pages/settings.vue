@@ -95,7 +95,7 @@ const cat = computed<Cat>(() => (cats.value.some(c => c.key === tab.value) ? tab
 const tabs = computed(() => cats.value.map(c => ({ key: c.key, label: t(`settings.cat.${c.key}`), icon: c.icon, badge: c.badge || undefined, tone: c.badge ? c.tone : undefined })))
 
 // panel anchors (old links like /settings#money) → their category
-const ANCHOR: Record<string, Cat> = { account: 'you', language: 'you', notifications: 'you', users: 'access', secrets: 'access', connections: 'connections', discord: 'connections', general: 'system', backup: 'system', deploy: 'system' }
+const ANCHOR: Record<string, Cat> = { account: 'you', language: 'you', notifications: 'you', users: 'access', secrets: 'access', 'remote-access': 'connections', 'claude-login': 'connections', google: 'connections', connections: 'connections', discord: 'connections', general: 'system', backup: 'system', deploy: 'system' }
 const catOf = (anchor: string): Cat => ANCHOR[anchor] ?? 'addons'
 async function go(c: Cat, anchor = '') {
   q.value = ''
@@ -118,6 +118,10 @@ const index = computed(() => {
     { label: t('users.title'), sub: t('settings.users_k'), cat: 'access', anchor: 'users' },
     { label: t('settings.secrets'), sub: t('settings.secrets_k'), cat: 'access', anchor: 'secrets' },
     { label: t('settings.conn.title'), cat: 'connections', anchor: 'connections' },
+    { label: t('settings.claude'), sub: 'login', cat: 'connections', anchor: 'claude-login' },
+    { label: t('settings.remote'), sub: 'Tailscale, WireGuard, VPN', cat: 'connections', anchor: 'remote-access' },
+    { label: t('google.title'), sub: t('google.sub'), cat: 'connections', anchor: 'google' },
+    { label: t('settings.pin'), cat: 'access', anchor: 'secrets' },
     { label: t('settings.discord'), sub: t('settings.discord_k'), cat: 'connections', anchor: 'discord' },
     { label: t('settings.gen.title'), sub: 'config.json', cat: 'system', anchor: 'general' },
     { label: t('backup.title'), cat: 'system', anchor: 'backup' },
@@ -207,6 +211,13 @@ const hits = computed(() => {
               </div>
             </template>
           </Panel>
+          <Panel id="claude-login" :title="t('settings.claude')">
+            <ClaudeLogin @done="refresh" />
+          </Panel>
+          <Panel id="remote-access" :title="t('settings.remote')">
+            <VpnPanel />
+            <NuxtLink class="lnk small" to="/setup">{{ t('settings.setupAgain') }}</NuxtLink>
+          </Panel>
           <Panel id="google" :title="t('google.title')" :sub="t('google.sub')">
             <div class="keyedit">
               <input v-model="gId" type="text" autocomplete="off" :placeholder="t('google.client_id')">
@@ -240,7 +251,10 @@ const hits = computed(() => {
           </div>
           <p v-if="s && !addonSections.length" class="empty-state">{{ t('common.nothing') }}</p>
           <Panel v-for="a in addonSections" :id="a.id" :key="a.id" :title="a.name">
-            <SettingsField v-for="f in s?.addons?.[a.id]?.fields ?? []" :key="f.key" :addon="a.id" :f="f" @saved="refresh" />
+            <template v-for="(f, i) in s?.addons?.[a.id]?.fields ?? []" :key="f.key">
+              <div v-if="f.group && f.group !== s.addons[a.id].fields[i - 1]?.group" class="grp">{{ f.group }}</div>
+              <SettingsField :addon="a.id" :f="f" @saved="refresh" />
+            </template>
             <component :is="`Settings${pascal(a.id)}`" v-if="a.settingsUi" />
           </Panel>
         </template>

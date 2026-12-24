@@ -10,9 +10,10 @@
  *    checks above but still passed the tailnet/LAN gate; each handler there must check its own device token.
  * 2c. a share link (fromShare, utils/auth.ts) is handled first and only reaches the Puzzles API
  * 3. writes must come from the dashboard's own origin (SameSite=strict alone lets sibling *.ts.net apps through)
+ * 4. a switched-off add-on's API answers 404 (offApiOwner, utils/addons.ts)
  */
 export default defineEventHandler((event) => {
-  // a share-link visit sees the Puzzles add-on and nothing else (fromShare); the puzzle data is the owner's own on purpose
+  // a share-link visit sees the Puzzles add-on and nothing else (fromShare); each visitor gets its own puzzle state (puzzles-guests.db, keyed by the hashed x-dash-share-visitor cookie), never the owner's
   const share = fromShare(event)
   if (share) {
     event.context.share = share
@@ -40,4 +41,7 @@ export default defineEventHandler((event) => {
   else if (!inside) throw createError({ statusCode: 401, statusMessage: 'locked' })
   const need = roleFor(path, event.method)
   if (!atLeast(roleOf(event), need)) throw createError({ statusCode: 403, statusMessage: `needs the ${need} role` })
+  // 4. a switched-off add-on's API is gone until it is switched back on (/addons), like its pages
+  const offId = offApiOwner(path)
+  if (offId) throw createError({ statusCode: 404, statusMessage: `the ${offId} add-on is switched off` })
 })

@@ -8,6 +8,7 @@ import type { H3Event } from 'h3'
  * No setting (or no add-on, or the agent down) = the warm model, as before.
  */
 const NOT_OFFERED = /abliterated|uncensored|heretic/i
+const EMBED = /embed|bge-|minilm|e5-|mxbai|snowflake-arctic/i
 const cache = { at: 0, map: {} as Record<string, string> }
 
 async function jobMap(event?: H3Event) {
@@ -28,10 +29,14 @@ export async function jobModel(job: string, event?: H3Event): Promise<string | n
     $fetch('/api/ps', { baseURL: ollamaBase(event), headers: { 'X-Job': 'dash' }, timeout: 10_000 }).catch(() => null),
     jobMap(event),
   ])
-  const usable = (tags?.models ?? []).map((m: any) => m.name as string).filter((n: string) => !NOT_OFFERED.test(n))
+  // embedding models (bge-m3, nomic-embed, …) can't chat: after a boot Ollama listed bge-m3 first, so jobs got a 400
+  const isEmbed = (m: any) => EMBED.test(m?.name || '') || (m?.details?.families ?? [m?.details?.family]).some((f: any) => /bert/i.test(String(f || '')))
+  const usable = (tags?.models ?? []).filter((m: any) => !NOT_OFFERED.test(m.name) && !isEmbed(m)).map((m: any) => m.name as string)
   const loaded = (ps?.models ?? []).filter((m: any) => usable.includes(m.name))
   const own = map[job]
   if (own && loaded.some((m: any) => m.name === own)) return own
   const warm = loaded.find((m: any) => Date.parse(m.expires_at) - Date.now() > 24 * 3600_000)
-  return warm?.name ?? usable[0] ?? null
+  if (warm) return warm.name
+  // nothing chat-capable in VRAM yet: loading one evicts nobody, so take the job's own, then the Ask model
+  return [own, map.ask].find(n => n && usable.includes(n)) ?? loaded[0]?.name ?? usable[0] ?? null
 }

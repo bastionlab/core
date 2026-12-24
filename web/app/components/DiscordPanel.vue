@@ -1,13 +1,6 @@
 <script setup lang="ts">
 /** one Discord webhook per channel of the homelab server; deals, flats, jobs, money and host alerts post there */
 const { data, refresh } = useFetch<any>('/api/discord')
-const what: Record<string, string> = {
-  deals: 'Deals',
-  wohnungen: 'Flats',
-  jobs: 'High-fit jobs',
-  money: 'Subscriptions, debits, monthly report',
-  alerts: 'Backups, disks, logins, parsers',
-}
 const urls = reactive<Record<string, string>>({})
 const msg = reactive<Record<string, string>>({})
 const good = reactive<Record<string, boolean>>({})
@@ -25,27 +18,28 @@ async function save(ch: string, url: string) {
   urls[ch] = ''
   const off = Object.entries(r.pushed || {}).filter(([, ok]) => !ok).map(([ct]) => ct)
   good[ch] = true
-  msg[ch] = (url ? 'saved' : 'removed') + (off.length ? ` – CT ${off.join(', ')} not reached` : '')
+  const done = url ? t('discord.saved') : t('discord.removed')
+  msg[ch] = off.length ? t('discord.unreached', { what: done, cts: off.join(', ') }) : done
   refresh()
 }
-async function test(ch: string) { const r = await call(ch, { action: 'test' }); if (r) { good[ch] = !!r.sent; msg[ch] = r.sent ? 'Test message sent' : 'Send failed' } }
+async function test(ch: string) { const r = await call(ch, { action: 'test' }); if (r) { good[ch] = !!r.sent; msg[ch] = r.sent ? t('discord.testSent') : t('discord.sendFailed') } }
 const count = computed(() => (data.value?.channels || []).filter((c: any) => c.set).length)
 </script>
 
 <template>
-  <Panel title="Discord" :sub="`${count}/5 channels connected`" fold="closed">
-    <p class="small muted">In the channel settings, open Integrations, then Webhooks, and paste the URL.</p>
+  <Panel title="Discord" :sub="$t('discord.sub', { n: count })" fold="closed">
+    <p class="small muted">{{ $t('discord.hint') }}</p>
     <div v-for="c in data?.channels || []" :key="c.key" class="ch">
       <div class="head">
         <b>#{{ c.key }}</b>
-        <span class="small faint">{{ what[c.key] }}</span>
-        <span class="small" :class="c.set ? 'ok' : 'muted'">{{ c.set ? `${c.name || 'connected'}` : 'not set' }}</span>
+        <span class="small faint">{{ $t(`discord.ch.${c.key}`) }}</span>
+        <span class="small" :class="c.set ? 'ok' : 'muted'">{{ c.set ? c.name || $t('discord.connected') : $t('discord.notSet') }}</span>
       </div>
       <div class="row">
-        <input v-model="urls[c.key]" placeholder="Webhook URL" autocomplete="off" spellcheck="false">
-        <button class="btn primary" :disabled="!!busy || !urls[c.key]?.trim()" @click="save(c.key, urls[c.key].trim())">Save</button>
-        <button v-if="c.set" class="btn" :disabled="!!busy" @click="test(c.key)">Test</button>
-        <button v-if="c.set" class="btn" :class="{ sure: armed === c.key }" :disabled="!!busy" @click="arm(c.key) && save(c.key, '')">{{ armed === c.key ? t('common.sure') : 'Remove' }}</button>
+        <input v-model="urls[c.key]" :placeholder="$t('discord.placeholder')" autocomplete="off" spellcheck="false">
+        <button class="btn primary" :disabled="!!busy || !urls[c.key]?.trim()" @click="save(c.key, urls[c.key].trim())">{{ $t('common.save') }}</button>
+        <button v-if="c.set" class="btn" :disabled="!!busy" @click="test(c.key)">{{ $t('discord.test') }}</button>
+        <button v-if="c.set" class="btn" :class="{ sure: armed === c.key }" :disabled="!!busy" @click="arm(c.key) && save(c.key, '')">{{ armed === c.key ? t('common.sure') : t('discord.remove') }}</button>
       </div>
       <p v-if="msg[c.key]" class="small" :class="good[c.key] ? 'ok' : 'bad'">{{ msg[c.key] }}</p>
     </div>

@@ -9,7 +9,18 @@ cd /opt/dash-next
 rm -f node_modules
 cp -al /opt/dash/node_modules .                       # hard links: no second copy of node_modules on disk
 mkdir -p .output/public/_nuxt
-cp -an /opt/dash/.output/public/_nuxt/. .output/public/_nuxt/   # old chunks stay reachable for tabs still on the old build
+# the chunks this build made (.own), then the previous build's own chunks next to them, so a tab still on the old
+# build can load its lazy pages. Older builds' chunks are dropped (they piled up to 140 MB with `cp -an` of all).
+N=.output/public/_nuxt
+O=/opt/dash/.output/public/_nuxt
+( cd $N && find . -maxdepth 1 -type f ! -name .own -printf '%f\n' > .own )
+if [ -f $O/.own ]; then
+  ( cd $O && while read -r f; do [ -f "$f" ] && [ ! -e "/opt/dash-next/$N/$f" ] && cp -a "$f" "/opt/dash-next/$N/"; done < .own ) || true
+else
+  # first swap with this script: no list yet, keep what the last two days built
+  ( cd $O && find . -maxdepth 1 -type f -mtime -2 -exec cp -an {} "/opt/dash-next/$N/" \; ) || true
+fi
+[ -d $O/builds/meta ] && { mkdir -p $N/builds/meta; cp -an $O/builds/meta/. $N/builds/meta/ || true; }   # tiny: every build id's app manifest
 rm -rf /opt/dash-prev
 mv /opt/dash /opt/dash-prev
 mv /opt/dash-next /opt/dash

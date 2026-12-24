@@ -4,7 +4,7 @@
 Serves JSON to the dashboard CT only (source IP + bearer token). The data and the fixed set of things it can do
 live in the modules imported below; nothing here runs a command the caller wrote.
 """
-import base64, json, os, re, secrets, threading, time
+import json, os, re, secrets, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -12,7 +12,7 @@ from config import HOST_IP, ip
 import hooks
 import push
 from core import HERE, POOL, cached, invalidate
-from metrics import all_updates, backups, cpu_percent, cts, datasets, gpu, host, net, net_start, pools, ports, smart, speedtest, tailnet
+from metrics import all_updates, backups_cached, cpu_percent, cts, datasets, gpu, host, net, net_start, pools, ports, smart, speedtest, tailnet
 from actions import deploy_status, check_action, job_status, marketplace_index, marketplace_local, marketplace_scan, service_uptime, start_action
 from claude import claude_task_tail, _alive, _cc_turn, claude_latest, claude_send, claude_stop, claude_usage, claude_watch
 import backup
@@ -36,11 +36,11 @@ dash_sdk.load_addons(HERE.parent / "addons")
 
 
 # --- http -------------------------------------------------------------------
-@cached(3, stale=60)  # stale-while-revalidate: the slow parts (backups, ports, updates) refresh in the background
+@cached(3, stale=60)  # stale-while-revalidate; the slow parts (backups, ports, updates, uptime) have caches of their own
 def overview():
     c = cts()
     parts = {"host": POOL.submit(host), "gpu": POOL.submit(gpu), "pools": POOL.submit(pools),
-             "datasets": POOL.submit(datasets), "backups": POOL.submit(backups, c), "tailnet": POOL.submit(tailnet),
+             "datasets": POOL.submit(datasets), "backups": POOL.submit(backups_cached), "tailnet": POOL.submit(tailnet),
              "ports": POOL.submit(ports, c), "smart": POOL.submit(smart), "updates": POOL.submit(all_updates, c),
              "uptime": POOL.submit(service_uptime), "net": POOL.submit(net)}
     return {"time": int(time.time()), "cts": c, **{k: f.result() for k, f in parts.items()}}
@@ -162,7 +162,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, claude_send(str(body.get("chat")), str(body.get("session")), body.get("prompt"),
                                                    body.get("auto") is True, body.get("model"), body.get("effort"),
                                                    [i for i in body.get("images") or [] if isinstance(i, dict)], body.get("fork"),
-                                                   body.get("team") is True, body.get("plan") is True, body.get("quiet") is True,
+                                                   None if body.get("team_auto") else body.get("team") is True, body.get("plan") is True, body.get("quiet") is True,
                                                    body.get("push") is not False, body.get("memory"),
                                                    str(body.get("nonce") or "")[:64], ctx=body.get("ctx")))
             if u.path == "/claude/usage":
@@ -191,7 +191,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, hooks.set_hook(str(body.get("channel")), str(body.get("url") or "")))
             if u.path == "/discord/test":
                 ch = str(body.get("channel"))
-                return self._send(200, {"sent": ch in hooks.CHANNELS and hooks.send(ch, f"#{ch} ist mit dem Dashboard verbunden.")})
+                return self._send(200, {"sent": ch in hooks.CHANNELS and hooks.send(ch, f"#{ch} is connected to Bastion.")})
             if u.path == "/push":
                 op = body.get("op")
                 if op == "subscribe":

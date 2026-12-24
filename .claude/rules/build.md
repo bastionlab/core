@@ -25,7 +25,7 @@ marketplace — plan").
     pages), hue, ct, port, ts (link the CT's tailnet name), health }`. They join the core's (Immich, Jellyfin,
     Audiobookshelf, Proxmox) in `server/utils/services.ts` only while the add-on is installed and on.
   - `settings:` — fields for /settings: `{ key, label, type (text|number|toggle|select|url), secret: true, help,
-    options, default, min, max }`. Values in `/etc/dash/settings/<id>.json`, secrets in `/etc/dash/secrets/<id>.json`
+    options, default, min, max, group }` (`group: "Name"` = plain-text subheading in the Add-ons tab; keep a group's fields adjacent). Values in `/etc/dash/settings/<id>.json`, secrets in `/etc/dash/secrets/<id>.json`
     (root only, write-only from the browser). Server code reads `await addonSettings('<id>')`; host code
     `dash_sdk.setting()` / `secret()`. Quote keys YAML would read as booleans (on/off/yes/no).
   - `connections: /api/<id>/connections` — its outside links as `[{ id, name, ok, warn, detail, fix }]`; they join
@@ -83,6 +83,12 @@ marketplace — plan").
 - If `bastionlab/addons` (or your own marketplace repo) is private, `agent/addon-get` reads `marketplace.token_file` (default
   `paths.devbox`/keys/github_token) and sends it only to GitHub (header via env, never argv); the app gets the
   index from the agent (`/marketplace/index`), so the token never leaves the Proxmox host.
+- Switched-off add-ons are not loaded by the agent at all (no routes, actions or `@on_start` loops; `dash_sdk.addon_on(id)`),
+  their `/api` prefix answers 404, and one add-on whose agent module fails to import is skipped and logged, not fatal.
+  App-side workers (Nitro plugins) must check `addonsOff()` themselves and start only when `!workersOff()` (the standby
+  copy and scratch builds set LEARN_WORKER=0).
+- `backup:` entries may carry `exclude:` globs (caches, re-downloadable files, secrets). Headless Claude runs take their
+  env from `dash_sdk.claude_env()` (profile = config.json `claude.profile`), never a hardcoded CLAUDE_PROFILE.
 - Switched-off add-ons drop out of the nav/home and redirect to `/addons` (`useAddons().pageOn`,
   `middleware/pages.global.ts`). On/off state is `/var/lib/dash/addons.json` in the dashboard CT; dependencies are checked
   both ways, so e.g. Local AI can't go off while Deals uses it.

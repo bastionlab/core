@@ -13,6 +13,8 @@ export interface DashConfig {
   /** optional: http://<host>:11435, the Ollama logging proxy (add-on cost); unset = callers use Ollama directly */
   ollama_proxy?: string
   marketplace?: { index?: string, counter?: string, share_installs?: boolean }
+  /** profile: the Claude Code profile headless runs use (agent dash_sdk.claude_profile, fallback noven); profiles: what Dev offers */
+  claude?: { profile?: string, profiles?: string[] }
 }
 
 let cached: DashConfig | null = null

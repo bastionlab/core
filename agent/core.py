@@ -27,6 +27,18 @@ def sh(*args, timeout=20):
         return ""
 
 
+def in_ct(vmid, *argv):
+    """argv to run a command inside a running CT. `pct exec` is `lxc-attach -n <id> --keep-env -- ...` with the PATH
+    the PVE CLI pins, after ~0.7 s of Perl start-up (pct.pm); this is the same call for ~0.02 s CPU, so probes and
+    samplers use it. Actions keep `pct exec` in the argv they show on Run."""
+    return ["lxc-attach", "-n", str(vmid), "--keep-env", "-v", "PATH=/sbin:/bin:/usr/sbin:/usr/bin", "--", *argv]
+
+
+def ct_sh(vmid, *argv, timeout=20):
+    """stdout of argv inside a running CT ('' when it fails or the CT is stopped), like sh()"""
+    return sh(*in_ct(vmid, *argv), timeout=timeout)
+
+
 def js(*args, timeout=20, default=None):
     try:
         return json.loads(sh(*args, timeout=timeout))

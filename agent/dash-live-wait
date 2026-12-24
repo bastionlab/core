@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""dash-live-wait — block until agent/dash-live has applied the latest edits, then print the result.
+
+For Claude in the dashboard chat (and anyone else): instead of `sleep 30; journalctl -u dash-live`, run this right
+after saving. It waits a few seconds for dash-live to notice the save (2 s debounce + 1.5 s poll), then until its
+state is no longer "applying".
+  exit 0 = ok, 1 = failed (the old app keeps running; the message says why), 2 = timed out
+  dash-live-wait [--timeout SECONDS] [--grace SECONDS]
+"""
+import json, sys, time
+from pathlib import Path
+
+STATUS = Path("/var/lib/dash-live/status.json")
+
+
+def read():
+    try:
+        return json.loads(STATUS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def main():
+    args, timeout, grace = sys.argv[1:], 900.0, 8.0
+    for flag in ("--timeout", "--grace"):
+        if flag in args:
+            i = args.index(flag)
+            val = float(args[i + 1])
+            timeout, grace = (val, grace) if flag == "--timeout" else (timeout, val)
+    start = time.time()
+    s = read()
+    # give dash-live time to pick up a save that just happened; a run it already finished after we started counts too
+    while s.get("state") != "applying" and time.time() - start < grace:
+        if s.get("at", 0) >= int(start) and s.get("state") in ("ok", "failed"):
+            break
+        time.sleep(0.5)
+        s = read()
+    while s.get("state") == "applying":
+        if time.time() - start > timeout:
+            print(f"timed out after {int(timeout)} s, still applying: {', '.join(s.get('files') or [])}")
+            return 2
+        time.sleep(1)
+        s = read()
+    state = s.get("state", "unknown")
+    if state == "watching" or s.get("at", 0) < int(start) - 1:
+        state_note = " (nothing new was applied while waiting)"
+    else:
+        state_note = ""
+    print(f"dash-live: {state}{state_note}")
+    if s.get("files"):
+        print("files: " + ", ".join(s["files"]))
+    if s.get("msg"):
+        print(s["msg"])
+    return 1 if state == "failed" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

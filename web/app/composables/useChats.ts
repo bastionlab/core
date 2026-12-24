@@ -10,7 +10,7 @@ export interface Chat {
   /** an add-on's context for this chat, "<addon>:<id>" (max 64): the agent / local engine add what that add-on knows (study: course materials) */
   ctx?: string
   /** Claude may hand work to cheaper subagents (default on) · incognito: never stored or synced */
-  team?: boolean, incognito?: boolean
+  team?: boolean, incognito?: boolean, ctxDismissed?: boolean
   /** AI title: when it was last set (ms) · titleManual is set when the user names a chat by hand (never overwritten) */
   titledAt?: number, titleManual?: boolean
   /** when this device last changed it (ms); the newer copy wins between devices */

@@ -32,7 +32,7 @@ const liveText = computed(() => {
 </script>
 
 <template>
-  <Panel id="deploy" :title="$t('deploy.title')" :sub="sub" fold="phone">
+  <Panel id="deploy" :title="$t('deploy.title')" :sub="sub">
     <template #actions>
       <button type="button" class="btn sm primary" :disabled="!s || s.running" @click="deploy">{{ $t('deploy.button') }}</button>
     </template>

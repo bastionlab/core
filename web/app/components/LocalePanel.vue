@@ -15,7 +15,7 @@ async function save(patch: Partial<typeof localePrefs>) {
 </script>
 
 <template>
-  <Panel id="language" :title="$t('prefs.title')" fold="phone">
+  <Panel id="language" :title="$t('prefs.title')">
     <div class="kv">
       <span class="k small muted">{{ $t('prefs.language') }}</span>
       <div class="seg">
