@@ -188,7 +188,7 @@ const hits = computed(() => {
             <p v-else-if="!rows.length" class="faint small">{{ t('settings.conn.none') }}</p>
             <template v-for="g in [{ k: 'attention', list: bad }, { k: 'working', list: good }]" :key="g.k">
               <div v-if="g.list.length" class="group">
-                <h3 class="grp">{{ t(`settings.${g.k}`) }}<span class="faint"> {{ g.list.length }}</span></h3>
+                <h3 class="grp">{{ t(`settings.${g.k}`) }}<span class="faint cnt">{{ g.list.length }}</span></h3>
                 <div v-for="c in g.list" :key="c.key || c.id" class="conn">
                   <span class="dot" :class="tone(c)" />
                   <div class="what">
@@ -267,6 +267,7 @@ const hits = computed(() => {
 .top h1 { font-size: 20px; font-weight: 600; margin: 0; }
 .grp { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 2px; }
 .group:first-child .grp { margin-top: 0; }
+.grp .cnt { margin-left: 6px; }
 .find { position: relative; flex-shrink: 1; display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 10px; flex: 0 1 280px; min-width: 0; }
 .find:focus-within { border-color: var(--accent); }
 .find input { flex: 1; border: 0; background: none; padding: 7px 0; min-width: 0; border-radius: 0; box-shadow: none; outline: none; -webkit-appearance: none; appearance: none; }

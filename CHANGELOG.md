@@ -4,6 +4,9 @@ What changed in each core release (add-ons keep their own). Newest first.
 
 ## Unreleased
 
+### Fixes
+- Phone: settings with many choices (e.g. a time) are a dropdown instead of a row of buttons wider than the screen; long Ask hints stay on one line; "Needs attention 7" spacing in Connections.
+
 ## 0.1.8 (2026-12-25)
 
 ### Fixes

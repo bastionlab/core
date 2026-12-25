@@ -362,7 +362,7 @@ defineExpose({ attach: (name: string) => imgs.value.push(name), addFiles: (fs: F
 .line > .spark { align-self: center; }
 .spark { color: var(--accent); margin: 0 4px 0 2px; }
 .askbar textarea.q { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; line-height: 20px; padding: 7px 0; outline: none; resize: none; max-height: 200px; overflow-y: auto; transition: height var(--dur-fast) var(--ease-out); }
-.askbar textarea.q::placeholder { color: var(--faint); }
+.askbar textarea.q::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line: the box is measured without it */
 /* phone: the text gets the whole width, the buttons drop to their own row below it */
 @media (max-width: 640px) {
   .line { flex-wrap: wrap; align-items: center; row-gap: 2px; }

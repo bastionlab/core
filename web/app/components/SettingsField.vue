@@ -45,6 +45,12 @@ function quick(v: any) {
           <button type="button" :class="{ on: !draft }" @click="quick(false)">{{ t('settings.off') }}</button>
         </div>
       </template>
+      <template v-else-if="f.type === 'select' && opts.length > 5">
+        <!-- many choices (e.g. times) would run past a phone's width as buttons -->
+        <select :value="String(draft)" @change="quick(($event.target as HTMLSelectElement).value)">
+          <option v-for="o in opts" :key="o.value" :value="o.value">{{ o.label }}</option>
+        </select>
+      </template>
       <template v-else-if="f.type === 'select'">
         <div class="seg">
           <button v-for="o in opts" :key="o.value" type="button" :class="{ on: String(draft) === o.value }" @click="quick(o.value)">{{ o.label }}</button>
